@@ -47,7 +47,7 @@ async function createWindow() {
   Menu.setApplicationMenu(null);
   win.once('ready-to-show', () => { ready = true; if (!process.argv.includes('--hidden') || wantShow) win.show(); else ensureTray(); });
   // Links to websites open in the normal browser.
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?:\/\/|modrinth:\/\/)/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(engine.url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
   // preventDefault has to run before any await, or the window is already gone.
   win.on('close', (e) => {

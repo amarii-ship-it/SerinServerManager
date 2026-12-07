@@ -104,6 +104,13 @@ export async function mount(ctx) {
   }
 
   let filterPop = null;
+  // Opens the Modrinth App through its modrinth:// link; right-click offers the download page.
+  function modrinthAppBtn() {
+    const b = h('button', { type: 'button', class: 'btn quiet', 'data-tip': 'Opens the Modrinth App', onclick: () => window.open('modrinth://', '_blank') }, modrinthGlyph(16), 'Modrinth App');
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Get the Modrinth App', icon: 'download', run: () => window.open('https://modrinth.com/app', '_blank') }]); });
+    return b;
+  }
+
   function openFilter(btn) {
     if (filterPop) { filterPop.remove(); filterPop = null; return; }
     const pop = h('div', { class: 'menu', style: { minWidth: '220px' } });
@@ -217,6 +224,7 @@ export async function mount(ctx) {
   el.append(
     h('div', { class: 'sec-title', id: 'mods' }, h('div', { class: 'row', style: { gap: '12px' } }, h('h2', {}, noun[1]), countEl, kind === 'datapacks' ? whatIs() : null), h('div', { class: 'row', style: { gap: '8px' } }, updBtn,
       h('button', { type: 'button', class: 'btn quiet', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile(kind === 'datapacks' ? '.zip,.jar' : '.jar', true); if (f?.length) uploadFiles(f); } }),
+      kind === 'mods' ? modrinthAppBtn() : null,
       h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))),
     h('div', { class: 'toolbar' }, searchBox, filterBtn),
     d.status === 'online' ? h('div', { class: 'muted', style: { fontSize: '13px' } }, 'Restart to apply.') : null,
