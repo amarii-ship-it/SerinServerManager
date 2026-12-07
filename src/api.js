@@ -661,6 +661,9 @@ route('PATCH', '/api/modrinth/account', async ({ req }) => favorites.setOptions(
 route('DELETE', '/api/modrinth/account', () => favorites.disconnect());
 route('POST', '/api/modrinth/account/import', () => favorites.importRemote());
 
+route('GET', '/api/firewall', () => require('./firewall').status());
+route('POST', '/api/firewall/allow', () => require('./firewall').allow());
+
 route('GET', '/api/settings', () => ({ dataDir: DIRS.data, defaultDir: require('./util').DEFAULT_DATA, custom: path.resolve(DIRS.data) !== path.resolve(require('./util').DEFAULT_DATA), envLocked: !!process.env.SERIN_DATA }));
 route('POST', '/api/data/move', async ({ req }) => {
   const { target, useDefault } = await body(req);

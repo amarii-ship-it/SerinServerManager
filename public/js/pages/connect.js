@@ -4,6 +4,29 @@ import { ic } from '../icons.js';
 
 export const key = 'connect';
 
+// Windows Firewall: one button that lets friends reach Serin's Java (and wake on join).
+function firewallCard() {
+  if (!/win/i.test(navigator.platform)) return null;
+  const card = h('section', { class: 'card row between wrap', style: { gap: '12px' } });
+  const draw = async () => {
+    let st;
+    try { st = await get('/api/firewall'); } catch { return card.remove(); }
+    if (!st.supported) return card.remove();
+    const btn = h('button', { type: 'button', class: st.allAllowed ? 'btn' : 'btn primary', html: ic('shield') + (st.allAllowed ? 'Allow again' : 'Allow through firewall') });
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try { await post('/api/firewall/allow'); toast('Friends can reach your server now', { kind: 'ok' }); } catch (e) { fail(e); }
+      draw();
+    });
+    card.replaceChildren(
+      h('div', { class: 'col', style: { gap: '2px' } }, h('b', { class: 'txt' }, 'Windows Firewall'),
+        h('span', { class: st.allAllowed ? 'muted' : 'txt', style: st.allAllowed ? null : { color: 'var(--warn)' } }, st.allAllowed ? 'Allowed' : 'Friends may be blocked')),
+      btn);
+  };
+  draw();
+  return card;
+}
+
 export async function mount(ctx) {
   const { id } = ctx;
   const c = await get(`/api/servers/${id}/connect`);
@@ -23,6 +46,7 @@ export async function mount(ctx) {
     h('div', {}, prow('Whitelist', 'white-list', 'false'), prow('Online mode', 'online-mode', 'true')));
   const el = h('div', { class: 'page' },
     h('div', { class: 'sec-title' }, h('h2', {}, 'Connect')),
+    firewallCard(),
     h('div', { class: 'cols' },
       addr('This PC', `localhost${port}`, 'Only you', 'monitor'),
       addr('Local address', `${c.lan}${port}`, 'Same Wi-Fi', 'wifi'),
