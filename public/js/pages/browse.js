@@ -240,6 +240,7 @@ export async function mount(ctx) {
         onDone: (r) => {
           toast(`Installed ${hit.title}${server ? '' : ` on ${s.name}`}`, { kind: 'ok', detail: r?.installed?.length > 1 ? `Plus ${r.installed.length - 1} required ${r.installed.length === 2 ? 'mod' : 'mods'}.` : null });
           if (server) { installed.add(hit.id); renderResults(); }
+          if (btn) { btn.className = 'inst done'; btn.disabled = true; btn.innerHTML = ic('check') + 'Installed'; }
         },
       });
     } catch (e) { fail(e); if (btn) { btn.disabled = false; btn.innerHTML = ic('plus') + 'Install'; } }

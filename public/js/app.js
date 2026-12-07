@@ -1,5 +1,5 @@
 // Boot, routing and the side navigation.
-import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover, closePopovers } from './core.js';
+import { store, TOKEN, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover, closePopovers } from './core.js';
 import { ic, logo, warnIcon } from './icons.js';
 import { softwareTile, softwareGlyph, SOFTWARE } from './software.js';
 import { startServer } from './startcheck.js';

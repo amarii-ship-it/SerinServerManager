@@ -100,15 +100,21 @@ export async function mount(ctx) {
     } catch (e) { fail(e); }
   }
 
+  let filterPop = null;
   function openFilter(btn) {
+    if (filterPop) { filterPop.remove(); filterPop = null; return; }
     const pop = h('div', { class: 'menu', style: { minWidth: '220px' } });
+    filterPop = pop;
     const opt = (k, label) => h('div', { class: 'row between', style: { padding: '8px 10px' } }, h('span', { class: 'txt' }, label), switchEl(filter[k], (on) => { filter[k] = on; renderList(); }));
     pop.append(h('button', { type: 'button', onclick: () => { filter = { ...filter, updates: false, disabled: false, unknown: false }; pop.remove(); renderList(); } }, 'Show all'), h('hr'), opt('updates', 'Has update'), opt('disabled', 'Turned off'), opt('unknown', 'Not on Modrinth'));
     document.body.append(pop);
     const r = btn.getBoundingClientRect();
-    pop.style.left = r.left + 'px'; pop.style.top = r.bottom + 4 + 'px';
-    const close = (e) => { if (!pop.contains(e.target) && e.target !== btn) { pop.remove(); document.removeEventListener('mousedown', close); } };
-    setTimeout(() => document.addEventListener('mousedown', close));
+    const w = pop.getBoundingClientRect().width;
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px'; pop.style.top = r.bottom + 4 + 'px';
+    const shut = () => { pop.remove(); if (filterPop === pop) filterPop = null; document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+    const close = (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) shut(); };
+    const esc = (e) => { if (e.key === 'Escape') shut(); };
+    setTimeout(() => { document.addEventListener('mousedown', close); document.addEventListener('keydown', esc); });
   }
 
   async function uploadFiles(files) {

@@ -17,7 +17,7 @@ export async function mount(ctx) {
   const listBox = h('div', { class: 'table' });
   const bulk = h('div', { class: 'bulkbar hidden' });
   const findIn = h('input', { type: 'text', 'aria-label': 'Search files' });
-  findIn.addEventListener('input', () => { query = findIn.value.toLowerCase(); render(); });
+  findIn.addEventListener('input', () => { query = findIn.value.toLowerCase(); if (mode === 'files') render(); });
   const findBox = h('div', { class: 'search', style: { flex: '0 1 280px', height: '36px' }, html: ic('search') }, findIn);
   const checkbox = (on, label, onChange) => { const c = h('input', { type: 'checkbox', class: 'ck', 'aria-label': label }); c.checked = on; c.addEventListener('click', (e) => e.stopPropagation()); c.addEventListener('change', () => onChange(c.checked)); return c; };
 
@@ -53,7 +53,7 @@ export async function mount(ctx) {
     const activate = () => (f.dir ? open(join(f.name)) : edit(join(f.name)));
     r.addEventListener('click', () => { selected = f; });
     r.addEventListener('dblclick', activate);
-    r.addEventListener('keydown', (e) => { if (e.key === 'Enter') activate(); if (e.key === 'Delete') del(f); });
+    r.addEventListener('keydown', (e) => { if (e.target !== r) return; if (e.key === 'Enter') activate(); if (e.key === 'Delete') del(f); });
     const items = () => [
       { label: f.dir ? 'Open' : 'Edit', run: activate },
       { label: 'Download', icon: 'download', run: () => { location.href = `/api/servers/${id}/files/download?path=${encodeURIComponent(join(f.name))}`; } },
@@ -87,12 +87,16 @@ export async function mount(ctx) {
   function rename(f) {
     const r = [...listBox.querySelectorAll('.frow')].find((x) => x.children[1]?.textContent === f.name);
     const input = h('input', { class: 'in', value: f.name, style: { height: '30px' } });
+    let finished = false;
     const done = async (save) => {
+      if (finished) return; finished = true;
       const n = input.value.trim();
       if (save && n && n !== f.name) { try { await post(`/api/servers/${id}/files/rename`, { from: join(f.name), to: join(n) }); } catch (e) { fail(e); } }
       open(cwd);
     };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('dblclick', (e) => e.stopPropagation());
     input.addEventListener('blur', () => done(true));
     r.children[1].replaceChildren(input); input.focus(); input.select();
   }

@@ -84,14 +84,16 @@ export async function mount(ctx) {
 
   function renameInline() {
     const input = h('input', { class: 'in', value: d.name, style: { font: '800 24px var(--head)', height: '40px', width: '360px' } });
+    let finished = false;
     const done = async (save) => {
+      if (finished) return; finished = true; // blur fires after Enter/Escape too
       const name = input.value.trim();
       input.replaceWith(title);
       if (save && name && name !== d.name) {
         try { d = { ...d, ...(await api('PATCH', `/api/servers/${id}`, { name })) }; renderHeader(); refreshState(); } catch (e) { fail(e); }
       }
     };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
     input.addEventListener('blur', () => done(true));
     title.replaceWith(input);
     input.focus(); input.select();

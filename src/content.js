@@ -214,7 +214,11 @@ async function checkMods(server, kind) {
   const missing = [];
   for (const it of items) {
     for (const d of it.deps || []) {
-      if (!have.has(d.id) && !/^fabric-/.test(d.id)) missing.push({ mod: it.title, file: it.file, needs: d.id });
+      if (have.has(d.id)) continue;
+      // fabric-* modules ship inside Fabric API; a missing one means Fabric API is missing.
+      const needs = /^fabric-/.test(d.id) && d.id !== 'fabric-language-kotlin' ? 'fabric-api' : d.id;
+      if (needs === 'fabric-api' && have.has('fabric-api')) continue;
+      if (!missing.some((x) => x.file === it.file && x.needs === needs)) missing.push({ mod: it.title, file: it.file, needs });
     }
   }
   const clientOnly = items.filter((i) => i.client || i.serverSide === 'unsupported').map((i) => ({ mod: i.title, file: i.file }));

@@ -77,8 +77,8 @@ async function onLogin(id, name) {
       servers.panelLog(id, `${name} tried to join. Starting.`);
       try {
         const r = await servers.start(id);
-        if (r && r.started === false) { servers.panelLog(id, `Couldn't start: ${r.problems.map((p) => p.title).join(', ')}`, 'WARN'); arm(id); }
-      } catch (e) { servers.panelLog(id, `Couldn't start: ${e.message}`, 'WARN'); arm(id); }
+        if (r && r.started === false) { lastWake.delete(id); servers.panelLog(id, `Couldn't start: ${(r.problems || []).map((p) => p.title).join(', ')}`, 'WARN'); arm(id); }
+      } catch (e) { lastWake.delete(id); servers.panelLog(id, `Couldn't start: ${e.message}`, 'WARN'); arm(id); }
     },
   };
 }
@@ -205,6 +205,7 @@ function start() {
   bus.on('event', (ev) => {
     if (ev.type !== 'status') return;
     if (ev.status === 'online') { onlineSince.set(ev.serverId, Date.now()); if (ev.startupSeconds) servers.load(ev.serverId).then((s) => { s.lastStartupSeconds = ev.startupSeconds; return servers.saveMeta(s); }).catch(() => {}); }
+    if (ev.status === 'crashed') lastWake.delete(ev.serverId); // a crash shouldn't keep telling joiners "starting now"
     if (ev.status === 'offline' || ev.status === 'crashed') setTimeout(() => arm(ev.serverId).catch(() => {}), 1500);
   });
   servers.listIds().then((ids) => ids.forEach((id) => arm(id).catch(() => {}))).catch(() => {});
