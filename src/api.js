@@ -432,6 +432,7 @@ route('POST', '/api/servers/:id/backups/open', ({ p }) => { fs.mkdirSync(backups
 route('GET', '/api/servers/:id/ports', ({ p }) => ports.list(p.id));
 route('PUT', '/api/servers/:id/ports', async ({ p, req }) => ports.saveCustom(p.id, (await body(req)).ports));
 route('POST', '/api/servers/:id/ports/voicechat', async ({ p, req }) => ports.setVoiceChat(p.id, await body(req)));
+route('POST', '/api/servers/:id/ports/voicechat/setup', ({ p }) => task('Setting up voice chat', p.id, (t) => ports.setupVoiceChat(p.id, t)));
 
 // ---------- schedule ----------
 route('GET', '/api/servers/:id/schedules', ({ p }) => schedule.list(p.id));

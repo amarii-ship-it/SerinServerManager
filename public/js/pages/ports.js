@@ -1,5 +1,6 @@
 // Ports: Minecraft's own port, Simple Voice Chat, and extra ports for other mods.
-import { get, post, api, h, toast, fail, copy, emptyState } from '../core.js';
+import { get, post, api, h, toast, fail, copy, emptyState, trackTask, contentKind } from '../core.js';
+import { modrinthGlyph } from '../software.js';
 import { ic } from '../icons.js';
 
 export const key = 'ports';
@@ -7,6 +8,7 @@ export const key = 'ports';
 export async function mount(ctx) {
   const { id } = ctx;
   let data = await get(`/api/servers/${id}/ports`);
+  const server = await get(`/api/servers/${id}`);
   const el = h('div', { class: 'page', style: { maxWidth: '1100px' } });
   const listBox = h('div', { class: 'col', style: { gap: '10px' } });
   const addBox = h('div');
@@ -32,16 +34,36 @@ export async function mount(ctx) {
 
   function voiceSetup() {
     const vc = data.ports.find((p) => p.kind === 'voicechat');
-    if (!vc) return null;
-    const host = h('input', { class: 'in grow', value: vc.voiceHost || '', 'aria-label': 'Voice host', disabled: !vc.configured });
-    return h('section', { class: 'card col', style: { gap: '10px' } },
-      h('h3', { class: 'card-title', style: { margin: 0 } }, 'Simple Voice Chat'),
-      h('ol', { class: 'steps-list' },
-        h('li', {}, 'Port forwarding: forward ', h('b', { class: 'txt' }, `UDP ${vc.port}`), ' to ', h('span', { class: 'mono txt' }, data.lan), '.'),
-        h('li', {}, 'playit.gg: add a ', h('b', { class: 'txt' }, 'UDP'), ` tunnel to port ${vc.port}, then paste the address playit gives it below.`)),
-      h('div', { class: 'row', style: { gap: '8px' } }, h('label', { class: 'txt', style: { fontWeight: 600, whiteSpace: 'nowrap' } }, 'Voice host'), host,
-        h('button', { type: 'button', class: 'btn', disabled: !vc.configured, onclick: async () => { try { data = await post(`/api/servers/${id}/ports/voicechat`, { voiceHost: host.value }); render(); toast('Saved. Restart to apply.', { kind: 'ok' }); } catch (e) { fail(e); } } }, 'Save')),
-      h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Empty for port forwarding.'));
+    const can = !!contentKind(server.type);
+    const port = vc?.port || 24454;
+    const setup = async (btn) => {
+      btn.disabled = true;
+      try {
+        trackTask(await post(`/api/servers/${id}/ports/voicechat/setup`), {
+          doneText: server.status === 'online' ? 'Voice chat ready. Restart to load it.' : 'Voice chat ready',
+          onDone: async () => { data = await get(`/api/servers/${id}/ports`); render(); },
+        });
+      } catch (e) { fail(e); btn.disabled = false; }
+    };
+    const title = h('h3', { class: 'card-title row', style: { margin: 0, gap: '8px' } }, modrinthGlyph(18), 'Simple Voice Chat');
+    if (!can) return h('section', { class: 'card col', style: { gap: '8px' } }, title, h('span', { class: 'muted' }, 'Needs Fabric, Forge, NeoForge, Paper or Purpur.'));
+    const steps = h('ol', { class: 'steps-list' },
+      h('li', { class: vc ? 'done' : '' }, vc ? 'Voice chat is installed.' : 'Click Set up voice chat.'),
+      h('li', {}, 'Restart the server.'),
+      h('li', {}, 'Open ', h('b', { class: 'txt' }, `UDP ${port}`), ': forward it to ', h('span', { class: 'mono txt' }, data.lan), ', or add a UDP tunnel in playit.gg.'),
+      h('li', {}, 'Each player installs Simple Voice Chat.'));
+    const kids = [title, steps];
+    if (!vc || !vc.configured) {
+      const btn = h('button', { type: 'button', class: 'btn primary', style: { alignSelf: 'flex-start' }, html: ic('wifi') + 'Set up voice chat' });
+      btn.addEventListener('click', () => setup(btn));
+      kids.push(btn);
+    } else {
+      const host = h('input', { class: 'in grow', value: vc.voiceHost || '', 'aria-label': 'Voice host' });
+      kids.push(h('div', { class: 'row', style: { gap: '8px' } }, h('label', { class: 'txt', style: { fontWeight: 600, whiteSpace: 'nowrap' } }, 'playit.gg address'), host,
+        h('button', { type: 'button', class: 'btn', onclick: async () => { try { data = await post(`/api/servers/${id}/ports/voicechat`, { voiceHost: host.value }); render(); toast('Saved. Restart to apply.', { kind: 'ok' }); } catch (e) { fail(e); } } }, 'Save')),
+        h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Empty for port forwarding.'));
+    }
+    return h('section', { class: 'card col', style: { gap: '10px' } }, ...kids);
   }
 
   function openAdd() {

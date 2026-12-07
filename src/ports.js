@@ -9,6 +9,22 @@ const { parseProperties, updateProperties, exists, httpError } = require('./util
 
 const VC_FILES = ['config/voicechat/voicechat-server.properties', 'plugins/voicechat/voicechat-server.properties'];
 
+/**
+ * Find Simple Voice Chat among the server's jars, enabled or turned off: by the mod id inside the
+ * jar ("voicechat"), its Modrinth project, or a file name like voicechat / voice-chat.
+ */
+const VC_PROJECT = '9eGKb6K1';
+async function findVoiceJar(server) {
+  const content = require('./content');
+  for (const kind of ['mods', 'plugins']) {
+    let items = [];
+    try { items = await content.list(server, kind, { online: false }); } catch {}
+    const it = items.find((i) => (i.ids || []).includes('voicechat') || i.mr?.projectId === VC_PROJECT || /voice[-_ ]?chat/i.test(i.file));
+    if (it) return { kind, file: it.file, disabled: !it.enabled };
+  }
+  return null;
+}
+
 async function voiceChat(server) {
   for (const rel of VC_FILES) {
     const f = path.join(server.dir, rel);
@@ -18,10 +34,8 @@ async function voiceChat(server) {
     }
   }
   // Installed but never started: the config file doesn't exist yet.
-  for (const dir of ['mods', 'plugins']) {
-    const names = await fsp.readdir(path.join(server.dir, dir)).catch(() => []);
-    if (names.some((n) => /voicechat/i.test(n) && /\.jar$/i.test(n))) return { installed: true, configured: false, port: 24454, voiceHost: '' };
-  }
+  const found = await findVoiceJar(server);
+  if (found) return { installed: true, configured: false, port: 24454, voiceHost: '', disabled: found.disabled, jar: found };
   return { installed: false };
 }
 
@@ -57,4 +71,46 @@ async function setVoiceChat(id, { port, voiceHost }) {
   return list(id);
 }
 
-module.exports = { list, saveCustom, setVoiceChat };
+/**
+ * One-click voice chat: install Simple Voice Chat for this server's loader and version, and give it
+ * a UDP port no other Serin server uses. Its config gets the rest of its defaults on first start.
+ */
+async function setupVoiceChat(id, task) {
+  const installers = require('./installers');
+  const modrinth = require('./modrinth');
+  const server = await servers.load(id);
+  const type = installers.TYPES[server.type];
+  const kind = type?.content;
+  if (!kind) throw httpError(409, 'Voice chat needs Fabric, Forge, NeoForge, Paper or Purpur.');
+  const existing = await findVoiceJar(server);
+  if (existing?.disabled) {
+    // Already there but turned off: turn it on instead of downloading a second copy.
+    task?.log('Turning Simple Voice Chat back on');
+    await require('./content').setEnabled(server, existing.kind, existing.file, true);
+  } else if (!existing) {
+    const dir = path.join(server.dir, kind);
+    await fsp.mkdir(dir, { recursive: true });
+    task?.log('Installing Simple Voice Chat');
+    await modrinth.installWithDeps({ projectId: 'simple-voice-chat' }, dir, { loaders: type.loaders, mc: server.mc, log: (m) => task?.log(m) });
+  }
+  // Pick a port: keep a configured one, else 24454 or the next one no other server uses.
+  const vc = await voiceChat(server);
+  if (vc.configured) return list(id);
+  const used = new Set();
+  for (const other of await servers.listIds()) {
+    if (other === id) continue;
+    const s = await servers.load(other).catch(() => null);
+    const v = s && (await voiceChat(s));
+    if (v?.configured) used.add(v.port);
+  }
+  let port = 24454;
+  while (used.has(port)) port++;
+  const file = path.join(server.dir, kind === 'plugins' ? VC_FILES[1] : VC_FILES[0]);
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  if (await exists(file)) await updateProperties(file, { port: String(port) });
+  else await fsp.writeFile(file, `port=${port}\n`); // Simple Voice Chat adds its other defaults on first start
+  task?.log(`Voice chat port: UDP ${port}`);
+  return list(id);
+}
+
+module.exports = { list, saveCustom, setVoiceChat, setupVoiceChat };
