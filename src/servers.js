@@ -356,6 +356,16 @@ async function startChecks(server) {
   const problems = [];
   const props = await readProps(server);
   const eula = await fsp.readFile(path.join(server.dir, 'eula.txt'), 'utf8').catch(() => '');
+  // Two copies of one mod: Fabric and Forge refuse to start, NeoForge loads one at random.
+  if (TYPES[server.type]?.content === 'mods') {
+    const items = await require('./content').list(server, 'mods', { online: false }).catch(() => []);
+    const seen = new Map(); const dups = new Set();
+    for (const it of items.filter((i) => i.enabled)) { const k = (it.ids || [])[0]; if (!k) continue; if (seen.has(k)) dups.add(it.title || k); else seen.set(k, it); }
+    if (dups.size) problems.push({ severity: 'warn', title: `Duplicate mods: ${[...dups].slice(0, 3).join(', ')}${dups.size > 3 ? '…' : ''}`, detail: 'Two copies of the same mod.', fix: { label: 'Remove older copies', action: 'dedupe-mods' } });
+  }
+  // Mod jars in config/ (a workaround on some hosts) never load: offer to move them.
+  const misplaced = (await fsp.readdir(path.join(server.dir, 'config')).catch(() => [])).filter((n) => /\.jar$/i.test(n));
+  if (misplaced.length && TYPES[server.type]?.content === 'mods') problems.push({ severity: 'warn', title: `${misplaced.length} mod${misplaced.length === 1 ? '' : 's'} in the config folder`, detail: 'Mods only load from the mods folder.', fix: { label: 'Move to mods', action: 'move-config-jars' } });
   if (!/eula\s*=\s*true/i.test(eula)) problems.push({ severity: 'error', title: 'Minecraft EULA not accepted', detail: 'Required to run a server.', fix: { label: 'Accept EULA', action: 'accept-eula' }, link: 'https://aka.ms/MinecraftEULA' });
   const port = Number(props['server-port'] || 25565);
   if (!(await portFree(port))) {

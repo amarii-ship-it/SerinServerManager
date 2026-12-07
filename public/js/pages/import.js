@@ -32,8 +32,8 @@ export async function mount(ctx) {
     async function loadVers() {
       verSel.replaceChildren(h('option', {}, 'Loading…'));
       const vs = await get(`/api/versions/${type}`).catch(() => []);
-      if (!vs.includes(mc)) mc = mc && vs.length ? mc : vs[0];
-      verSel.replaceChildren(...(vs.includes(mc) ? vs : [mc, ...vs]).filter(Boolean).map((v) => h('option', { value: v, selected: v === mc }, v)));
+      // An unknown version is never guessed as the newest: the user picks it.
+      verSel.replaceChildren(...(mc ? [] : [h('option', { value: '', selected: true }, 'Pick the version')]), ...(vs.includes(mc) || !mc ? vs : [mc, ...vs]).map((v) => h('option', { value: v, selected: v === mc }, v)));
       loadLoaders(); ready();
     }
     async function loadLoaders() {

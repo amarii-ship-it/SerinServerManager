@@ -131,6 +131,33 @@ async function inspect({ zipPath, folder }) {
       } catch {}
     }
   }
+  if (d.type && !d.mc) {
+    // The world records the version it was last played on (level.dat → Data.Version.Name).
+    const lvl = rel.find((n) => /^[^/]+\/level\.dat$/.test(n));
+    if (lvl) {
+      try {
+        const buf = zipPath ? await readEntry(zipPath, strip + lvl) : await fsp.readFile(path.join(folder, lvl));
+        const nbt = require('zlib').gunzipSync(buf);
+        const tag = Buffer.from([8, 0, 4, 0x4e, 0x61, 0x6d, 0x65]); // TAG_String "Name"
+        for (let i = nbt.indexOf(tag); i !== -1; i = nbt.indexOf(tag, i + 1)) {
+          const len = nbt.readUInt16BE(i + 7);
+          const v = nbt.toString('utf8', i + 9, i + 9 + len);
+          if (/^\d+\.\d+(\.\d+)?$/.test(v)) { d.mc = v; d.mcFrom = 'world'; break; }
+        }
+      } catch {}
+    }
+  }
+  if (d.type && !d.mc) {
+    // Last resort: the Minecraft version most mod file names mention (e.g. sodium-neoforge-1.21.1-0.6.jar).
+    const tally = {};
+    for (const n of rel) {
+      if (!/^(mods|plugins)\/[^/]+\.jar$/i.test(n)) continue;
+      const m = /(?:^|[-_+ ])(1\.\d{1,2}(?:\.\d{1,2})?)(?=[-_+ ]|\.jar$)/.exec(path.basename(n));
+      if (m) tally[m[1]] = (tally[m[1]] || 0) + 1;
+    }
+    const best = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+    if (best && best[1] >= 3) { d.mc = best[0]; d.mcFrom = 'mods'; }
+  }
   return { ...d, strip };
 }
 
@@ -210,31 +237,70 @@ async function createFromModpack({ versionId, mrpackPath, name, memoryMb, eula }
 }
 
 /** Swap a server's modpack version: old pack files out, new ones in. Your own extra mods stay. */
-async function updatePack(id, versionId, task) {
-  return servers.withBusy(id, 'the modpack update', () => updatePackNow(id, versionId, task));
+async function updatePack(id, versionId, task, opts = {}) {
+  return servers.withBusy(id, 'the modpack update', () => updatePackNow(id, versionId, task, opts));
 }
-async function updatePackNow(id, versionId, task) {
+const numCmp = (a, b) => { const pa = String(a || '').split(/[.+-]/).map(Number), pb = String(b || '').split(/[.+-]/).map(Number); for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const x = (pa[i] || 0) - (pb[i] || 0); if (x) return x; } return 0; };
+async function updatePackNow(id, versionId, task, { allowChange = false } = {}) {
   const server = await servers.load(id);
   const { file, v } = await fetchPackFile(versionId, task);
   try {
     const index = await modrinth.readMrpackIndex(file);
     const target = modrinth.packTarget(index);
+    // The Minecraft version and loader only change when the user said so. Checked before anything is touched.
+    if ((target.type !== server.type || target.mc !== server.mc) && !allowChange) {
+      const err = httpError(409, `This pack version is for ${installers.TYPES[target.type]?.label || target.type} ${target.mc}, and your server runs ${installers.TYPES[server.type]?.label || server.type} ${server.mc}. Nothing was changed.`);
+      err.code = 'version-change';
+      throw err;
+    }
+    // Remember what the user turned off, so the new pack doesn't turn it back on.
+    const content = require('./content');
+    const kind = installers.TYPES[server.type]?.content || 'mods';
+    const before = await content.list(server, kind, { online: false }).catch(() => []);
+    const offIds = new Set(before.filter((i) => !i.enabled).flatMap((i) => i.ids || []));
     const oldFiles = await readJson(path.join(server.dir, '.serin', 'pack-files.json'), []);
     for (const rel of oldFiles) { const t = typeof rel === 'string' && safeTarget(server.dir, rel); if (t) await fsp.rm(t, { force: true }); }
-    if (target.type !== server.type || target.mc !== server.mc || target.loader !== server.loader) {
+    // Same Minecraft and loader type: never move the loader backwards (mods added later may need the newer one).
+    const sameBase = target.type === server.type && target.mc === server.mc;
+    const needInstall = !sameBase || (target.loader && server.loader && numCmp(target.loader, server.loader) > 0);
+    if (needInstall) {
       task.log(`Updating ${installers.TYPES[target.type].label} to ${target.loader || target.mc}`);
       await installers.cleanSoftware(server.dir);
       const res = await installers.install(server.dir, target, (m) => task.log(m));
       Object.assign(server, { type: target.type, mc: target.mc, loader: res.loaderVersion, javaMajor: res.javaMajor, launch: res.launch });
-    }
+    } else if (sameBase && target.loader !== server.loader) task.log(`Keeping ${installers.TYPES[server.type].label} ${server.loader} (the pack asks for ${target.loader})`);
     await modrinth.applyMrpack(file, server.dir, { log: (m) => task.log(m), onProgress: (d, t) => task.progress(d, t) });
-    await writeJson(path.join(server.dir, '.serin', 'pack-files.json'), await packFileList(file));
-    server.pack = { ...(server.pack || {}), source: 'modrinth', projectId: v.project_id, versionId: v.id, version: v.version_number };
+    const packFiles = await packFileList(file);
+    await writeJson(path.join(server.dir, '.serin', 'pack-files.json'), packFiles);
+    await dedupeMods(server, kind, packFiles, offIds, task);
+    let title = server.pack?.name, icon = server.pack?.icon;
+    if (v.project_id !== server.pack?.projectId) { try { const pr = await modrinth.project(v.project_id); title = pr.title; icon = pr.icon_url; } catch {} }
+    server.pack = { ...(server.pack || {}), source: 'modrinth', projectId: v.project_id, versionId: v.id, version: v.version_number, name: title, icon };
     await servers.saveMeta(server);
     await disableClientMods(server, task);
     return { version: v.version_number };
   } finally {
     await fsp.rm(file, { force: true });
+  }
+}
+
+/**
+ * After a pack change: one jar per mod id (keep the pack's copy, else the newest; extras go to the
+ * trash), and mods the user had turned off stay off.
+ */
+async function dedupeMods(server, kind, packFiles, offIds, task) {
+  const content = require('./content');
+  const trash = require('./trash');
+  const items = await content.list(server, kind, { online: false }).catch(() => []);
+  const inPack = new Set(packFiles.map((p) => path.basename(p)));
+  const groups = new Map();
+  for (const it of items) { const key = (it.ids || [])[0]; if (!key) continue; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(it); }
+  for (const [key, list] of groups) {
+    if (list.length > 1) {
+      const keep = list.find((i) => inPack.has(i.file.replace(/\.disabled$/, ''))) || list.slice().sort((a, b) => numCmp(b.version, a.version))[0];
+      for (const it of list) if (it !== keep) { task?.log(`Removing duplicate ${it.file}`); await trash.put(server, it.rel).catch(() => {}); }
+    }
+    if (offIds.has(key)) for (const it of list) if (it.enabled) await content.setEnabled(server, kind, it.file, false).catch(() => {});
   }
 }
 
@@ -292,4 +358,4 @@ async function exportMrpack(id, { name, version } = {}, task) {
   return { file: out, name: path.basename(out), count: files.length, bundled: extra.length - 1 };
 }
 
-module.exports = { create, inspect, importServer, createFromModpack, updatePack, changeSoftware, exportMrpack, writeEula, DEFAULT_MEMORY };
+module.exports = { create, inspect, importServer, createFromModpack, updatePack, changeSoftware, exportMrpack, writeEula, DEFAULT_MEMORY, dedupeMods };

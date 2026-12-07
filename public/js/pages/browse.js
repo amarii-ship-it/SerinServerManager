@@ -265,9 +265,11 @@ export async function mount(ctx) {
     if (!ok) return;
     try {
       if (!versionId) {
-        const vs = await get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: (server ? LOADERS[server.type] : effLoaders()).join(','), mc: server ? server.mc : effVersions()[0] || '' })}`);
-        versionId = vs[0]?.id;
-        if (!versionId) return toast('No version fits this server.', { kind: 'err' });
+        const vs = await get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: LOADERS[server.type].join(','), mc: server.mc })}`);
+        // Modrinth ignores the loader filter for modpacks; check it here so a NeoForge server never gets a Fabric pack.
+        const fit = vs.filter((v) => v.game_versions.includes(server.mc) && v.loaders.some((l) => LOADERS[server.type].includes(l)));
+        versionId = (fit.find((v) => v.version_type === 'release') || fit[0])?.id;
+        if (!versionId) return toast(`No version of ${hit.title} for ${server.typeLabel} ${server.mc}.`, { kind: 'err' });
       }
       trackTask(await post(`/api/servers/${id}/pack/update`, { versionId }), { doneText: `Switched to ${hit.title}` });
     } catch (e) { fail(e); }

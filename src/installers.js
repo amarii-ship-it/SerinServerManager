@@ -147,9 +147,10 @@ function runJava(java, args, cwd, log) {
 async function launchFromRunScript(dir) {
   const file = path.join(dir, process.platform === 'win32' ? 'run.bat' : 'run.sh');
   const text = await fsp.readFile(file, 'utf8');
-  const line = text.split(/\r?\n/).find((l) => /^\s*"?java"?\s/.test(l));
+  // Newer installers write `exec java ...`; older ones just `java ...`.
+  const line = text.split(/\r?\n/).find((l) => /^\s*(exec\s+)?"?java"?\s/.test(l));
   if (!line) throw new Error('Could not read the launch command from ' + path.basename(file));
-  const tokens = line.trim().split(/\s+/).slice(1);
+  const tokens = line.trim().replace(/^exec\s+/, '').split(/\s+/).slice(1);
   const args = tokens.filter((t) => !/^@user_jvm_args\.txt$/.test(t) && !/^(%\*|"\$@"|\$@)$/.test(t) && t !== 'nogui');
   return { kind: 'args', args };
 }

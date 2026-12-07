@@ -37,7 +37,9 @@ export async function mount(ctx) {
     loaderSel.replaceChildren(h('option', {}, 'Loading…'));
     try {
       const ls = await get(`/api/loaders/${type}/${encodeURIComponent(mc)}`);
-      if (!ls.some((l) => l.id === loader)) loader = (ls.find((l) => l.stable) || ls[0])?.id;
+      // Back on the installed software: preselect the installed loader, not the newest.
+      if (type === d.type && mc === d.mc && ls.some((l) => l.id === d.loader)) loader = d.loader;
+      else if (!ls.some((l) => l.id === loader)) loader = (ls.find((l) => l.stable) || ls[0])?.id;
       loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id + (l.stable ? '' : ' · beta'))));
     } catch (e) { fail(e); }
     check();
@@ -52,6 +54,7 @@ export async function mount(ctx) {
     apply.textContent = same ? 'Reinstall' : 'Apply';
     const msgs = [];
     if (cmp(mc, d.mc) < 0) msgs.push('Older Minecraft versions can break existing worlds.');
+    else if (cmp(mc, d.mc) > 0 && ['fabric', 'forge', 'neoforge'].includes(d.type)) msgs.push(`Most ${d.typeLabel} mods for ${d.mc} won't load on ${mc}.`);
     if (type !== d.type && ['fabric', 'forge', 'neoforge'].includes(d.type)) msgs.push(`Your ${d.typeLabel} mods won't load on ${TYPE_LABEL[type]}.`);
     warn.textContent = msgs.join(' ');
   }

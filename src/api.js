@@ -139,6 +139,18 @@ route('POST', '/api/servers/:id/fix', async ({ p, req }) => {
   const props = path.join(s.dir, 'server.properties');
   switch (action) {
     case 'accept-eula': await creator.writeEula(s.dir); servers.clearIssues(p.id, ['eula']); break;
+    case 'dedupe-mods': await creator.dedupeMods(s, 'mods', await readJson(path.join(s.dir, '.serin', 'pack-files.json'), []), new Set()); break;
+    case 'move-config-jars': {
+      await fsp.mkdir(path.join(s.dir, 'mods'), { recursive: true });
+      for (const n of await fsp.readdir(path.join(s.dir, 'config')).catch(() => [])) {
+        if (!/\.jar$/i.test(n)) continue;
+        const to = path.join(s.dir, 'mods', n);
+        if (await exists(to)) await fsp.rm(path.join(s.dir, 'config', n)); // same file already in mods
+        else await fsp.rename(path.join(s.dir, 'config', n), to);
+      }
+      await creator.dedupeMods(s, 'mods', await readJson(path.join(s.dir, '.serin', 'pack-files.json'), []), new Set()); // a moved jar may duplicate one already in mods
+      break;
+    }
     case 'set-port': await updateProperties(props, { 'server-port': String(Number(args.port)) }); break;
     case 'free-port': await updateProperties(props, { 'server-port': String(await servers.nextFreePort(25566)) }); servers.clearIssues(p.id, ['port']); break;
     case 'set-memory': s.memoryMb = Number(args.memoryMb); await servers.saveMeta(s); break;
@@ -400,7 +412,9 @@ route('GET', '/api/servers/:id/pack', async ({ p }) => {
     try {
       const all = await modrinth.versions(pack.projectId);
       const idx = all.findIndex((v) => v.id === pack.versionId);
-      newer = (idx === -1 ? all.slice(0, 5) : all.slice(0, idx)).map((v) => ({ id: v.id, version: v.version_number, name: v.name, date: v.date_published, type: v.version_type, changelog: v.changelog || '' }));
+      const loaders = installers.TYPES[s.type]?.loaders || [];
+      newer = (idx === -1 ? all.slice(0, 5) : all.slice(0, idx)).map((v) => ({ id: v.id, version: v.version_number, name: v.name, date: v.date_published, type: v.version_type, changelog: v.changelog || '', mc: v.game_versions, loaders: v.loaders,
+        fits: v.game_versions.includes(s.mc) && v.loaders.some((l) => loaders.includes(l)) }));
     } catch {}
   }
   return { pack, newer };
@@ -413,11 +427,18 @@ route('PATCH', '/api/servers/:id/pack', async ({ p, req }) => {
   return s.pack;
 });
 route('POST', '/api/servers/:id/pack/update', async ({ p, req }) => {
-  const { versionId } = await body(req);
+  const { versionId, allowChange } = await body(req);
+  if (servers.isRunning(p.id)) throw httpError(409, 'Stop the server first.');
   return task('Updating modpack', p.id, async (t) => {
     t.log('Backing up first');
-    await backups.create(p.id, { task: t });
-    return creator.updatePack(p.id, versionId, t);
+    const bk = await backups.create(p.id, { task: t });
+    try { return await creator.updatePack(p.id, versionId, t, { allowChange: !!allowChange }); } catch (e) {
+      if (e.code === 'version-change') throw e; // refused before anything changed
+      // Half-applied update: put the whole server back as it was.
+      t.log('Update failed. Putting the server back.');
+      await backups.restore(p.id, bk.file, { task: t }).catch((r) => t.log(`Couldn't put it back: ${r.message}`));
+      throw httpError(500, `Update failed and the server was put back as it was: ${e.message}`);
+    }
   });
 });
 route('POST', '/api/servers/:id/pack/export', async ({ p, req }) => {
@@ -439,8 +460,14 @@ route('POST', '/api/servers/:id/software', async ({ p, req }) => {
   const downgrade = cur.mc && b.mc && require('./util').compareMc(b.mc, cur.mc) < 0;
   return task('Changing server software', p.id, async (t) => {
     // A downgrade always gets a backup, even with "Back up first" off.
-    if (b.backup !== false || downgrade) { t.log('Backing up first'); await backups.create(p.id, { task: t }); }
-    return creator.changeSoftware(p.id, b, t);
+    let bk = null;
+    if (b.backup !== false || downgrade) { t.log('Backing up first'); bk = await backups.create(p.id, { task: t }); }
+    try { return await creator.changeSoftware(p.id, b, t); } catch (e) {
+      if (!bk) throw e;
+      t.log('Change failed. Putting the server back.');
+      await backups.restore(p.id, bk.file, { task: t }).catch((r) => t.log(`Couldn't put it back: ${r.message}`));
+      throw httpError(500, `Change failed and the server was put back as it was: ${e.message}`);
+    }
   });
 });
 

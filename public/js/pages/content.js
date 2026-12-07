@@ -1,5 +1,5 @@
 // Mods / Plugins / Datapacks page, the Modpack section, the Modrinth browser and the update list.
-import { get, post, api, h, emptyState, popover, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
+import { get, post, api, h, confirmBig, emptyState, popover, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { modrinthGlyph } from '../software.js';
 
@@ -185,24 +185,42 @@ export async function mount(ctx) {
         h('div', { class: 'pack' }, projIcon(p.icon, p.name || d.name),
           h('div', { class: 'col grow', style: { gap: '8px', minWidth: '240px' } }, name, h('div', { class: 'row wrap', style: { gap: '10px' } }, h('span', { class: 'muted' }, 'Version'), ver, h('span', { class: 'muted' }, 'Source'), h('span', { class: 'txt' }, source)))),
         h('div', { class: 'row wrap', style: { gap: '8px' } },
-          info.newer.length ? h('button', { type: 'button', class: 'btn primary', html: ic('download') + `Update pack (${info.newer[0].version})`, onclick: () => packUpdates(info.newer) }) : p.source === 'modrinth' ? h('span', { class: 'tag', style: { color: 'var(--ok)' } }, 'Latest version') : null,
+          info.newer.some((v) => v.fits) ? h('button', { type: 'button', class: 'btn primary', html: ic('download') + `Update pack (${info.newer.find((v) => v.fits).version})`, onclick: () => packUpdates(info.newer) }) : info.newer.length ? h('button', { type: 'button', class: 'btn', onclick: () => packUpdates(info.newer) }, 'Other pack versions') : p.source === 'modrinth' ? h('span', { class: 'tag', style: { color: 'var(--ok)' } }, 'Latest version') : null,
           h('button', { type: 'button', class: 'btn', html: ic('upload') + 'Export for players', 'data-tip': '.mrpack for the Modrinth App', onclick: exportPack }),
           h('button', { type: 'button', class: 'btn', html: ic('compass') + 'Browse modpacks', onclick: () => go(`#/s/${id}/browse/modpacks`) }))));
   }
+  // Pack versions for this server's Minecraft and loader come first; others need an explicit yes.
   function packUpdates(newer) {
-    const m = modal({
-      title: 'Update modpack',
-      body: h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'muted' }, 'Backs up first.'),
-        newer.map((v, i) => {
-          const log = h('pre', { class: i ? 'hidden' : '', style: { margin: 0, background: 'var(--console)', borderRadius: '8px', padding: '8px 10px', whiteSpace: 'pre-wrap', font: '12px/1.6 var(--mono)', color: 'var(--text2)', maxHeight: '220px', overflow: 'auto' } }, v.changelog || 'No changelog.');
-          return h('div', { class: 'col', style: { gap: '6px', padding: '10px', background: 'var(--inset)', borderRadius: '12px' } },
-            h('div', { class: 'row', style: { gap: '10px' } }, h('b', { class: 'txt grow' }, v.version), h('span', { class: 'muted' }, new Date(v.date).toLocaleDateString()),
-              h('button', { type: 'button', class: 'btn small', onclick: () => log.classList.toggle('hidden') }, 'Changelog'),
-              h('button', { type: 'button', class: 'btn small primary', onclick: async () => { m.close(); if (d.status !== 'offline' && d.status !== 'crashed') return toast('Stop the server first.', { kind: 'err' }); try { trackTask(await post(`/api/servers/${id}/pack/update`, { versionId: v.id }), { doneText: `Modpack updated to ${v.version}`, onDone: () => { load(); renderPack(); } }); } catch (e) { fail(e); } } }, 'Update')),
-            log);
-        })),
-    });
+    let showAll = !newer.some((v) => v.fits);
+    const list = h('div', { class: 'col', style: { gap: '8px' } });
+    const apply = async (v) => {
+      if (d.status !== 'offline' && d.status !== 'crashed') return toast('Stop the server first.', { kind: 'err' });
+      let allowChange = false;
+      if (!v.fits) {
+        const to = `${(v.loaders || []).join(', ')} ${(v.mc || []).slice(-1)[0] || ''}`.trim();
+        if (!(await confirmBig({ title: `Change the server to ${to}?`, body: `Your world runs on ${d.typeLabel} ${d.mc}. This pack version changes that, and mods or blocks can be lost. A backup is made first.`, confirm: 'Change it', danger: true, typeToConfirm: (v.mc || []).slice(-1)[0] }))) return;
+        allowChange = true;
+      }
+      m.close();
+      try { trackTask(await post(`/api/servers/${id}/pack/update`, { versionId: v.id, allowChange }), { doneText: `Modpack updated to ${v.version}`, onDone: () => { load(); renderPack(); } }); } catch (e) { fail(e); }
+    };
+    const draw = () => list.replaceChildren(
+      h('div', { class: 'row between' }, h('span', { class: 'muted' }, 'Backs up first.'),
+        newer.some((v) => !v.fits) ? h('label', { class: 'row', style: { gap: '8px', fontWeight: 600 } }, 'Other versions', switchEl(showAll, (on) => { showAll = on; draw(); }, 'Other versions')) : null),
+      ...newer.filter((v) => showAll || v.fits).map((v, i) => {
+        const log = h('pre', { class: i ? 'hidden' : '', style: { margin: 0, background: 'var(--console)', borderRadius: '8px', padding: '8px 10px', whiteSpace: 'pre-wrap', font: '12px/1.6 var(--mono)', color: 'var(--text2)', maxHeight: '220px', overflow: 'auto' } }, v.changelog || 'No changelog.');
+        const target = `${(v.loaders || []).map((l) => l[0].toUpperCase() + l.slice(1)).join(', ')} · ${(v.mc || []).join(', ')}`;
+        return h('div', { class: 'col', style: { gap: '6px', padding: '10px', background: 'var(--inset)', borderRadius: '12px' } },
+          h('div', { class: 'row', style: { gap: '10px' } }, h('b', { class: 'txt grow' }, v.version),
+            h('span', { class: v.fits ? 'muted' : 'tag err' }, target),
+            h('button', { type: 'button', class: 'btn small', onclick: () => log.classList.toggle('hidden') }, 'Changelog'),
+            h('button', { type: 'button', class: 'btn small' + (v.fits ? ' primary' : ' danger'), onclick: () => apply(v) }, v.fits ? 'Update' : 'Change version')),
+          log);
+      }));
+    draw();
+    const m = modal({ title: 'Update modpack', body: list });
   }
+
   async function exportPack() {
     try {
       trackTask(await post(`/api/servers/${id}/pack/export`, {}), { doneText: false, onDone: (r) => toast('Modpack exported', { kind: 'ok', timeout: 0, detail: `${plural(r.count, 'mod')} from Modrinth, ${plural(r.bundled, 'file')} bundled.`, actions: [{ label: 'Download', primary: true, run: () => { location.href = `/api/tmp/${encodeURIComponent(r.name)}`; } }] }) });
