@@ -203,7 +203,7 @@ export function menu(x, y, items) {
   menuEl.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
 }
 document.addEventListener('mousedown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); topModal()?.close(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const had = pops.size || menuEl; closeMenu(); closePopovers(); if (!had) topModal()?.close(); } });
 window.addEventListener('blur', closeMenu);
 export function menuFrom(btn, items) { const r = btn.getBoundingClientRect(); menu(r.left, r.bottom + 4, items); }
 
@@ -217,7 +217,7 @@ export function modal({ title, body, footer, wide = false, onClose }) {
   const root = h('div', { class: 'modal-root' }, box);
   const m = {
     root, box,
-    close() { root.remove(); modals.splice(modals.indexOf(m), 1); if (!modals.length) app.classList.remove('blurred'); onClose?.(); },
+    close() { root.remove(); modals.splice(modals.indexOf(m), 1); if (!modals.length) app.classList.remove('blurred'); onClose?.(); if (prev?.isConnected) prev.focus(); },
     set(title2, body2, footer2) {
       box.replaceChildren(
         h('div', { class: 'mh' }, h('h2', {}, title2), h('button', { type: 'button', class: 'close-x', 'aria-label': 'Close', onclick: () => m.close(), html: '<svg viewBox="0 0 24 24"><path d="M5 6.4 6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6z"/></svg>' })),
@@ -227,10 +227,22 @@ export function modal({ title, body, footer, wide = false, onClose }) {
     },
   };
   root.addEventListener('mousedown', (e) => { if (e.target === root) m.close(); });
+  // Keep Tab inside the modal, and give focus back to where it was on close.
+  const prev = document.activeElement;
+  const focusables = () => [...box.querySelectorAll('button:not(:disabled),input:not(:disabled),select,textarea,a[href],[tabindex="0"]')].filter((x) => x.offsetParent !== null);
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = focusables(); if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    else if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  });
   m.set(title, body, footer);
   modals.push(m);
   app.classList.add('blurred');
   app.append(root);
+  requestAnimationFrame(() => { if (box.contains(document.activeElement)) return; const f = focusables(); (f.find((x) => !x.classList.contains('close-x')) || f[0])?.focus(); });
   return m;
 }
 
@@ -319,3 +331,25 @@ export function pickFile(accept, multiple = false) {
 export const TYPE_LABEL = { vanilla: 'Vanilla', paper: 'Paper', purpur: 'Purpur', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
 export const contentKind = (type) => ({ paper: 'plugins', purpur: 'plugins', fabric: 'mods', forge: 'mods', neoforge: 'mods' }[type] || null);
 export const LOADERS = { vanilla: [], paper: ['paper', 'spigot', 'bukkit'], purpur: ['purpur', 'paper', 'spigot', 'bukkit'], fabric: ['fabric'], forge: ['forge'], neoforge: ['neoforge'] };
+
+// A double click on any button counts once: stops double starts, saves and backups.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('button');
+  if (!b) return;
+  const now = Date.now();
+  if (b._lastClick && now - b._lastClick < 600) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+  b._lastClick = now;
+}, true);
+// Elements acting as buttons (stack-trace folds, dropzones) answer Enter and Space too.
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role="button"]:not(button)')) { e.preventDefault(); e.target.click(); }
+});
+
+/** A page with unsaved edits registers a check; leaving asks first. */
+let leaveGuard = null;
+let keepFor = () => false;
+/** keep(hash): hashes that stay on the same page (Console and Config share one), so no prompt. */
+export function setLeaveGuard(fn, keep = () => false) { leaveGuard = fn; keepFor = keep; }
+export const isDirty = (hash) => !!leaveGuard && !keepFor(hash) && !!leaveGuard();
+export const keepsGuard = (hash) => !!leaveGuard && keepFor(hash);
+export function clearLeaveGuard() { leaveGuard = null; keepFor = () => false; }

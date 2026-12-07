@@ -38,7 +38,7 @@ export async function mount(ctx) {
     try {
       const ls = await get(`/api/loaders/${type}/${encodeURIComponent(mc)}`);
       if (!ls.some((l) => l.id === loader)) loader = (ls.find((l) => l.stable) || ls[0])?.id;
-      loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id + (l.stable ? '' : ' (beta)'))));
+      loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id + (l.stable ? '' : ' · beta'))));
     } catch (e) { fail(e); }
     check();
   }
@@ -59,10 +59,13 @@ export async function mount(ctx) {
     try { trackTask(await post(`/api/servers/${id}/software`, { type, mc, loader, backup }), { doneText: `Now running ${TYPE_LABEL[type]} ${mc}`, onDone: async () => { await refreshState(); location.reload(); } }); } catch (e) { fail(e); apply.disabled = false; }
   }
 
+  const javaHead = h('b', { class: 'txt', style: { font: '800 20px var(--head)' } });
+  const paintJava = () => { javaHead.textContent = d.javaPath ? 'Custom' : `Java ${d.javaVersion || d.javaMajor}`; };
+  paintJava();
   // Java: automatic (what Minecraft asks for), a fixed version, or a custom java.exe.
   const javaSel = h('select', { class: 'in', 'aria-label': 'Java version' },
     h('option', { value: '' }, `Automatic · Java ${d.javaMajor}`),
-    [8, 11, 17, 21, 25].map((v) => h('option', { value: String(v) }, v === d.javaMajor ? `Java ${v} · recommended` : `Java ${v}`)),
+    [8, 11, 17, 21, 25].map((v) => h('option', { value: String(v) }, `Java ${v}`)),
     h('option', { value: 'custom' }, 'Custom path'));
   javaSel.value = d.javaPath ? 'custom' : d.javaVersion ? String(d.javaVersion) : '';
   const javaPath = h('input', { class: 'in grow', value: d.javaPath || '', 'aria-label': 'Java path' });
@@ -77,6 +80,7 @@ export async function mount(ctx) {
   async function saveJava(body) {
     try {
       Object.assign(d, await api('PATCH', `/api/servers/${id}`, body));
+      paintJava();
       toast(d.status === 'online' ? 'Saved. Restart to apply.' : 'Saved', { kind: 'ok', timeout: 2000 });
     } catch (e) { fail(e); }
   }
@@ -92,7 +96,7 @@ export async function mount(ctx) {
       softwareTile(d.type, 56),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Software'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, `${d.typeLabel}${d.loader ? ' ' + d.loader : ''}`)),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Minecraft'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.mc)),
-      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Java'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.javaPath ? 'Custom' : `Java ${d.javaVersion || d.javaMajor}`))),
+      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Java'), javaHead)),
     javaCard,
     h('section', { class: 'card col', style: { gap: '16px' } },
       h('h3', { class: 'card-title' }, 'Change software'),

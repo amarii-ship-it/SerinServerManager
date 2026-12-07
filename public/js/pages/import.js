@@ -102,7 +102,7 @@ export async function mount(ctx) {
   }
 
   function zipStart() {
-    const zone = h('div', { class: 'dropzone', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.zip')) },
+    const zone = h('div', { class: 'dropzone', role: 'button', tabindex: '0', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.zip')) },
       h('div', { html: ic('upload'), style: { display: 'grid', placeItems: 'center', marginBottom: '8px' } }), h('b', { class: 'txt' }, 'Drop your server .zip here'));
     zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('over'));
@@ -124,6 +124,7 @@ export async function mount(ctx) {
     };
     body.replaceChildren(h('section', { class: 'card col', style: { gap: '12px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Server folder'),
       h('div', { class: 'row', style: { gap: '8px' } }, input, pick, h('button', { type: 'button', class: 'btn primary', onclick: inspect }, 'Next')),
+      (input.addEventListener('keydown', (e) => { if (e.key === 'Enter') inspect(); }), null),
 ));
   }
 
@@ -164,7 +165,7 @@ export async function mount(ctx) {
   }
 
   function mrpackStart() {
-    const zone = h('div', { class: 'dropzone', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.mrpack')) }, h('b', { class: 'txt' }, 'Drop a .mrpack file here'));
+    const zone = h('div', { class: 'dropzone', role: 'button', tabindex: '0', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.mrpack')) }, h('b', { class: 'txt' }, 'Drop a .mrpack file here'));
     zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('over'));
     zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); takeZip(e.dataTransfer.files[0]); });

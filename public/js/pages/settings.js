@@ -77,7 +77,7 @@ export async function mount() {
 
   async function move(target, useDefault) {
     const where = useDefault ? cfg.defaultDir : (/[\\/]Serin Server Manager$/.test(target) ? target : `${target.replace(/[\\/]+$/, '')}${target.includes('\\') ? '\\' : '/'}Serin Server Manager`);
-    const ok = await confirmBig({ title: 'Move data folder?', body: `Moves every server, backup and Java download to ${where}. Serin restarts after.`, confirm: 'Move', danger: false });
+    const ok = await confirmBig({ title: 'Move data folder?', body: `Moves all Serin data to ${where}. Serin restarts after.`, confirm: 'Move', danger: false });
     if (!ok) return;
     try {
       trackTask(await post('/api/data/move', useDefault ? { useDefault: true } : { target }), {

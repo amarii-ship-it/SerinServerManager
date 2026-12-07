@@ -35,7 +35,7 @@ export async function mount(ctx) {
   const listBox = h('div', { class: 'table' });
   const countEl = h('span', { class: 'muted', style: { fontWeight: 600 } });
   const updBtn = h('button', { type: 'button', class: 'btn ghost', style: { color: 'var(--accent-hi)' }, onclick: () => openUpdates() });
-  const filterBtn = h('button', { type: 'button', class: 'btn quiet', html: ic('filter') + 'Show', onclick: (e) => openFilter(e.currentTarget) });
+  const filterBtn = h('button', { type: 'button', class: 'btn quiet', html: ic('filter') + 'Filter', onclick: (e) => openFilter(e.currentTarget) });
   const searchIn = h('input', { type: 'text', 'aria-label': `Search ${noun[1].toLowerCase()}` });
   searchIn.addEventListener('input', () => { filter.q = searchIn.value.toLowerCase(); renderList(); });
 
@@ -95,7 +95,10 @@ export async function mount(ctx) {
   async function del(it) {
     try {
       const res = await api('DELETE', `/api/servers/${id}/files?path=${encodeURIComponent(it.rel)}`);
-      items = items.filter((x) => x !== it); renderList();
+      items = items.filter((x) => x !== it);
+      ups = ups.filter((u) => u.file !== it.file);
+      if (!isDatapacks) { updateCounts.set(id, ups.length); renderNav(); }
+      renderList();
       toast(`Deleted ${it.title}`, { actions: [{ label: 'Undo', run: async () => { try { await post(`/api/servers/${id}/files/restore`, { trash: res.trash, path: it.rel }); load(); } catch (e) { fail(e); } } }] });
     } catch (e) { fail(e); }
   }
@@ -134,7 +137,7 @@ export async function mount(ctx) {
       cb.addEventListener('change', () => { if (cb.checked) chosen.add(u.file); else chosen.delete(u.file); go2.textContent = `Update ${plural(chosen.size, noun[0])}`; go2.disabled = !chosen.size; });
       const log = h('pre', { class: 'hidden', style: { margin: 0, background: 'var(--console)', borderRadius: '8px', padding: '8px 10px', whiteSpace: 'pre-wrap', font: '12px/1.6 var(--mono)', color: 'var(--text2)', maxHeight: '200px', overflow: 'auto' } }, u.changelog || 'No changelog.');
       return h('div', { class: 'col', style: { gap: '6px', padding: '8px 4px', borderTop: '1px solid var(--line2)' } },
-        h('div', { class: 'row', style: { gap: '12px' } }, cb, projIcon(u.icon, u.title), h('b', { class: 'txt grow' }, u.title),
+        h('div', { class: 'row', style: { gap: '12px' } }, cb, projIcon(u.icon, u.title), h('b', { class: 'txt grow', style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: '6px' } }, u.title),
           h('span', { class: 'mono', style: { fontSize: '12px' } }, u.from || '?'), h('span', { class: 'muted' }, '→'), h('span', { class: 'mono txt', style: { fontSize: '12px' } }, u.to),
           h('button', { type: 'button', class: 'btn small', onclick: () => log.classList.toggle('hidden') }, 'Changelog')),
         log);
@@ -173,7 +176,7 @@ export async function mount(ctx) {
       h('div', { class: 'sec-title', id: 'modpack' }, h('h2', {}, 'Modpacks')),
       h('section', { class: 'card col', style: { gap: '16px' } },
         h('div', { class: 'pack' }, projIcon(p.icon, p.name || d.name),
-          h('div', { class: 'col grow', style: { gap: '8px', minWidth: '240px' } }, name, h('div', { class: 'row wrap', style: { gap: '10px' } }, h('span', { class: 'muted' }, 'Version'), ver, h('span', { class: 'muted' }, 'Source:'), h('span', { class: 'txt' }, source)))),
+          h('div', { class: 'col grow', style: { gap: '8px', minWidth: '240px' } }, name, h('div', { class: 'row wrap', style: { gap: '10px' } }, h('span', { class: 'muted' }, 'Version'), ver, h('span', { class: 'muted' }, 'Source'), h('span', { class: 'txt' }, source)))),
         h('div', { class: 'row wrap', style: { gap: '8px' } },
           info.newer.length ? h('button', { type: 'button', class: 'btn primary', html: ic('download') + `Update pack (${info.newer[0].version})`, onclick: () => packUpdates(info.newer) }) : p.source === 'modrinth' ? h('span', { class: 'tag', style: { color: 'var(--ok)' } }, 'Latest version') : null,
           h('button', { type: 'button', class: 'btn', html: ic('upload') + 'Export for players', 'data-tip': '.mrpack for the Modrinth App', onclick: exportPack }),

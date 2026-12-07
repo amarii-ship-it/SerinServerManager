@@ -244,6 +244,10 @@ async function changeSoftware(id, opts, task) {
 }
 async function changeSoftwareNow(id, { type, mc, loader }, task) {
   const server = await servers.load(id);
+  // Check the version exists before deleting the current software, so a bad pick can't leave nothing.
+  if (!installers.TYPES[type]) throw httpError(400, 'Unknown software.');
+  const known = await installers.listVersions(type, { snapshots: true }).catch(() => null);
+  if (known && !known.includes(mc)) throw httpError(400, `${installers.TYPES[type].label || type} has no ${mc} version.`);
   task.log('Removing old server files');
   await installers.cleanSoftware(server.dir);
   const res = await installers.install(server.dir, { type, mc, loader }, (m) => task.log(m), (d, t) => task.progress(d, t));

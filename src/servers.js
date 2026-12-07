@@ -274,7 +274,8 @@ function parseTps(id, text) {
   const r = rt(id);
   let m;
   if ((m = /Overall\s*:?\s*(?:Mean TPS:?\s*)?([\d.]+)\s*TPS/i.exec(text)) || (m = /Overall.*?Mean TPS:\s*([\d.]+)/i.exec(text))) r.tps = Math.min(20, Number(m[1]));
-  else if ((m = /TPS from last 1m, 5m, 15m:\s*\*?([\d.]+)/i.exec(text))) r.tps = Math.min(20, Number(m[1]));
+  // Paper: "1m, 5m, 15m"; Purpur adds 5s first. Values may carry color codes.
+  else if ((m = /TPS from last [^:]*:\s*\*?([\d.]+)/i.exec(text.replace(/§./g, '')))) r.tps = Math.min(20, Number(m[1]));
   else if ((m = /Average time per tick:\s*([\d.]+)\s*ms/i.exec(text))) r.tps = Math.min(20, 1000 / Math.max(50, Number(m[1])));
 }
 async function startTpsPolling(id) {
@@ -465,7 +466,8 @@ async function onExit(id, code, signal) {
   stopTimers(id);
   r.players.clear(); emitPlayers(id);
   const expected = r.stopRequested;
-  if (expected || code === 0) {
+  // Exit code 0 during startup (world locked, bad config) is a failed start, not a clean stop.
+  if (expected || (code === 0 && r.status !== 'starting')) {
     panelLog(id, 'Server stopped');
     setStatus(id, 'offline');
     if (r.restartAfterStop) { r.restartAfterStop = false; start(id, { skipChecks: true }).catch(() => {}); }

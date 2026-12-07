@@ -11,7 +11,7 @@ export async function mount(ctx) {
   const listBox = h('div', { class: 'col', style: { gap: '10px' } });
   const addBox = h('div');
   const custom = () => data.ports.filter((p) => p.kind === 'custom');
-  const saveCustom = async (ports) => { try { data = await api('PUT', `/api/servers/${id}/ports`, { ports }); render(); } catch (e) { fail(e); } };
+  const saveCustom = async (ports) => { try { data = await api('PUT', `/api/servers/${id}/ports`, { ports }); render(); return true; } catch (e) { fail(e); return false; } };
 
   function portRow(p) {
     const proto = h('span', { class: 'tag', style: { color: p.protocol === 'UDP' ? 'var(--warn)' : 'var(--accent-hi)' } }, p.protocol);
@@ -20,7 +20,7 @@ export async function mount(ctx) {
       const inp = h('input', { class: 'in', type: 'number', value: p.port, 'aria-label': 'Voice chat port', style: { width: '110px', height: '34px' } });
       right.push(inp, h('button', { type: 'button', class: 'btn small', onclick: async () => { try { data = await post(`/api/servers/${id}/ports/voicechat`, { port: inp.value }); render(); toast('Saved. Restart to apply.', { kind: 'ok' }); } catch (e) { fail(e); } } }, 'Save'));
     }
-    if (p.kind === 'custom') right.push(h('button', { type: 'button', class: 'icon-btn', style: { width: '34px', height: '34px' }, 'aria-label': 'Delete', 'data-tip': 'Delete', html: ic('trash'), onclick: async () => { const before = custom(); await saveCustom(before.filter((x) => x.id !== p.id)); toast('Port removed', { actions: [{ label: 'Undo', run: () => saveCustom(before) }] }); } }));
+    if (p.kind === 'custom') right.push(h('button', { type: 'button', class: 'icon-btn', style: { width: '34px', height: '34px' }, 'aria-label': 'Delete', 'data-tip': 'Delete', html: ic('trash'), onclick: async () => { const before = custom(); if (!(await saveCustom(before.filter((x) => x.id !== p.id)))) return; toast('Port removed', { actions: [{ label: 'Undo', run: () => saveCustom(before) }] }); } }));
     return h('section', { class: 'card sched' },
       h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px', flex: '0 0 auto' }, html: ic(p.kind === 'minecraft' ? 'cube' : p.kind === 'voicechat' ? 'wifi' : 'plug') }),
       h('div', { class: 'col grow', style: { minWidth: 0, gap: '2px' } },
@@ -51,7 +51,7 @@ export async function mount(ctx) {
     addBox.replaceChildren(h('section', { class: 'card row wrap', style: { gap: '10px' } },
       h('div', { class: 'field' }, h('label', {}, 'Port'), port), h('div', { class: 'field' }, h('label', {}, 'Protocol'), proto), h('div', { class: 'field grow' }, h('label', {}, 'Name'), name),
       h('div', { class: 'row', style: { gap: '8px', alignSelf: 'flex-end' } }, h('button', { type: 'button', class: 'btn ghost', onclick: () => addBox.replaceChildren() }, 'Cancel'),
-        h('button', { type: 'button', class: 'btn primary', onclick: async () => { await saveCustom([...custom(), { port: port.value, protocol: proto.value, name: name.value }]); addBox.replaceChildren(); } }, 'Add'))));
+        h('button', { type: 'button', class: 'btn primary', onclick: async () => { if (await saveCustom([...custom(), { port: port.value, protocol: proto.value, name: name.value }])) addBox.replaceChildren(); } }, 'Add'))));
     port.focus();
   }
 

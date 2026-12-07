@@ -1,5 +1,5 @@
 // Boot, routing and the side navigation.
-import { store, TOKEN, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover, closePopovers } from './core.js';
+import { store, TOKEN, get, h, icon, isDirty, keepsGuard, clearLeaveGuard, confirmBig, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover, closePopovers } from './core.js';
 import { ic, logo, warnIcon } from './icons.js';
 import { softwareTile, softwareGlyph, SOFTWARE } from './software.js';
 import { startServer } from './startcheck.js';
@@ -47,7 +47,18 @@ export async function refreshState() {
 
 const serverById = (id) => store.servers.find((s) => s.id === id);
 
+let lastHash = location.hash;
+let leaving = false;
 async function route() {
+  // Unsaved edits: step back to the page, ask, then continue if confirmed.
+  if (!leaving && location.hash !== lastHash && isDirty(location.hash)) {
+    const target = location.hash;
+    leaving = true; history.replaceState(null, '', lastHash || '#/'); leaving = false;
+    if (!(await confirmBig({ title: 'Leave without saving?', body: 'Changes on this page will be lost.', confirm: 'Leave', danger: true }))) return;
+    clearLeaveGuard(); location.hash = target; return;
+  }
+  lastHash = location.hash;
+  if (!keepsGuard(location.hash)) clearLeaveGuard();
   closeAllModals(); closeMenu(); closePopovers();
   const r = parse();
   setBanner(r.app ? 'random' : serverById(r.server)?.banner);

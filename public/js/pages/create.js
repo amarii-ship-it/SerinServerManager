@@ -67,7 +67,7 @@ export async function mount(ctx) {
     try {
       const ls = await get(`/api/loaders/${type}/${encodeURIComponent(mc)}`);
       loader = (ls.find((l) => l.stable) || ls[0])?.id || null;
-      loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id + (l.stable ? '' : ' (beta)'))));
+      loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id + (l.stable ? '' : ' · beta'))));
     } catch (e) { fail(e); }
   }
   verSel.addEventListener('change', () => { mc = verSel.value; loadLoaders(); });

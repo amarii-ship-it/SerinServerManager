@@ -9,7 +9,7 @@ export async function mount(ctx) {
   const c = await get(`/api/servers/${id}/connect`);
   const addr = (label, value, note, icoName) => h('section', { class: 'card addr-card', style: { flex: '1 1 280px' } },
     h('div', { class: 'row', style: { gap: '12px' } }, h('span', { class: 'ic', html: ic(icoName) }), h('span', { class: 'txt grow', style: { fontWeight: 700 } }, label), note ? h('span', { class: 'muted', style: { fontSize: '13px' } }, note) : null),
-    h('div', { class: 'row', style: { gap: '10px' } }, h('span', { class: 'big' }, value), h('button', { type: 'button', class: 'btn small', 'data-tip': 'Copy', 'aria-label': 'Copy', html: ic('copy'), onclick: () => copy(value) })),
+    h('div', { class: 'row', style: { gap: '10px' } }, h('span', { class: 'big' }, value), value === 'Not found' ? null : h('button', { type: 'button', class: 'btn small', 'data-tip': 'Copy', 'aria-label': 'Copy', html: ic('copy'), onclick: () => copy(value) })),
   );
   const port = c.port === 25565 ? '' : `:${c.port}`;
   // Protection: free options only. Real DDoS filtering for a home connection comes from a tunnel like playit.gg.
@@ -18,15 +18,15 @@ export async function mount(ctx) {
   const prow = (label, k, def) => h('div', { class: 'row between', style: { padding: '8px 0', borderBottom: '1px solid var(--line2)' } }, h('span', { class: 'txt', style: { fontWeight: 600 } }, label), switchEl((props[k] ?? def) === 'true', (on) => setProp(k, on), label));
   const protection = h('section', { class: 'card col', style: { gap: '10px' } },
     h('div', { class: 'row', style: { gap: '12px' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '40px', height: '40px' }, html: ic('shield') }), h('h3', { class: 'card-title', style: { margin: 0 } }, 'Protection')),
-    h('span', { class: 'txt' }, 'Use playit.gg instead of port forwarding. It hides your home IP and filters attacks for free.'),
-    h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Port forwarding shows your home IP to every player.'),
+    h('span', { class: 'txt' }, 'Use playit.gg instead of port forwarding. It hides your home IP.'),
+    h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Port forwarding shows players your IP.'),
     h('div', {}, prow('Whitelist', 'white-list', 'false'), prow('Online mode', 'online-mode', 'true')));
   const el = h('div', { class: 'page' },
     h('div', { class: 'sec-title' }, h('h2', {}, 'Connect')),
     h('div', { class: 'cols' },
       addr('This PC', `localhost${port}`, 'Only you', 'monitor'),
       addr('Local address', `${c.lan}${port}`, 'Same Wi-Fi', 'wifi'),
-      addr('Public address', c.publicIp ? `${c.publicIp}${port}` : 'Offline', 'Needs a setup below', 'globe')),
+      addr('Public address', c.publicIp ? `${c.publicIp}${port}` : 'Not found', 'Needs a setup below', 'globe')),
     h('div', { class: 'cols' },
       h('section', { class: 'card col', style: { flex: '1 1 380px', gap: '10px' } },
         h('h3', { class: 'card-title' }, 'Option 1: playit.gg'),
@@ -44,11 +44,11 @@ export async function mount(ctx) {
           h('li', {}, 'Find Port Forwarding.'),
           h('li', {}, `Forward TCP port ${c.port} to `, h('span', { class: 'mono txt' }, c.lan), '.'),
           h('li', {}, 'Allow Java through Windows Firewall when asked.'),
-          h('li', {}, 'Share the internet address above.')))),
+          h('li', {}, 'Share the public address above.')))),
     protection,
     h('section', { class: 'card col', style: { gap: '8px' } },
       h('h3', { class: 'card-title' }, 'Your own domain'),
-      h('div', { class: 'mono txt' }, `A record → ${c.publicIp || 'your internet address'}`),
+      h('div', { class: 'mono txt' }, `A record → ${c.publicIp || 'your public address'}`),
       c.port !== 25565 ? h('div', { class: 'mono txt' }, `SRV _minecraft._tcp → port ${c.port}`) : null));
   return { el };
 }

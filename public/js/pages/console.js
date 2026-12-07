@@ -1,5 +1,5 @@
 // Console page: header, live console, problems, players, performance, then Config below it.
-import { store, get, post, api, h, icon, unsavedNotice, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
+import { store, get, post, api, h, icon, unsavedNotice, setLeaveGuard, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { softwareTile, softwareGlyph } from '../software.js';
 import { startServer } from '../startcheck.js';
@@ -222,7 +222,7 @@ export async function mount(ctx) {
   const awakeRow = h('div', { class: 'tile row between hidden', style: { padding: '10px 14px' } });
   if (window.serin?.keepAwake) {
     window.serin.keepAwake().then((on) => {
-      awakeRow.replaceChildren(h('span', { class: 'txt', style: { fontWeight: 600 }, 'data-tip': 'Stops Windows from sleeping while a server is up' }, 'Keep PC awake'),
+      awakeRow.replaceChildren(h('span', { class: 'txt', style: { fontWeight: 600 }, 'data-tip': 'Blocks sleep while a server runs' }, 'Keep PC awake'),
         switchEl(on, (v) => window.serin.keepAwake(v), 'Keep PC awake'));
       awakeRow.classList.remove('hidden');
     });
@@ -300,6 +300,7 @@ export async function mount(ctx) {
   saveBtn.textContent = 'Save';
   const notice = unsavedNotice({ onSave: () => save(), onDiscard: () => { pending = {}; pendingMeta = {}; dirty(); renderConfig(); } });
   function dirty() { saveBtn.disabled = !Object.keys(pending).length && !Object.keys(pendingMeta).length; notice.show(!saveBtn.disabled); }
+  setLeaveGuard(() => !saveBtn.disabled, (h2) => h2 === `#/s/${id}/console` || h2 === `#/s/${id}/config`);
   const setProp = (k, v) => { if (String(v) === String(props[k] ?? '')) delete pending[k]; else pending[k] = String(v); dirty(); };
   const val = (k, def = '') => pending[k] ?? props[k] ?? def;
 
@@ -399,6 +400,11 @@ export async function mount(ctx) {
         row.classList.toggle('hidden', !match || (!!row.dataset.raw && !cfgExpanded && !q));
       }
       allKv.classList.toggle('hidden', !cfgExpanded && !q);
+      // The Server card's settings (memory, port, wake on join) are searchable too.
+      for (const row of serverCard.querySelectorAll(':scope > .col > *')) {
+        const text = row.textContent.toLowerCase() + ' ' + [...row.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label').toLowerCase()).join(' ');
+        row.classList.toggle('hidden', !!q && !text.includes(q) && !(q.includes('port') && text.includes('server-port')));
+      }
     };
     findIn.addEventListener('input', () => { cfgQuery = findIn.value; filterRows(); });
     const expandBtn = h('button', { type: 'button', class: 'sq-btn', style: { width: '32px', height: '32px', borderRadius: '9px', background: 'var(--raised)' }, 'aria-expanded': String(cfgExpanded), 'data-tip': cfgExpanded ? 'Fewer settings' : 'All settings', html: `<svg viewBox="0 0 24 24">${cfgExpanded ? raw.up : raw.down}</svg>`, onclick: () => { cfgExpanded = !cfgExpanded; renderConfig(); } });
@@ -434,9 +440,7 @@ export async function mount(ctx) {
 
     if (advanced) {
       const jvm = h('input', { class: 'in', value: pendingMeta.jvmArgs ?? d.jvmArgs, placeholder: '' });
-      jvm.addEventListener('input', () => { pendingMeta.jvmArgs = jvm.value; dirty(); });
-      const jp = h('input', { class: 'in', value: pendingMeta.javaPath ?? d.javaPath });
-      jp.addEventListener('input', () => { pendingMeta.javaPath = jp.value.trim(); dirty(); });
+      jvm.addEventListener('input', () => { if (jvm.value === (d.jvmArgs || '')) delete pendingMeta.jvmArgs; else pendingMeta.jvmArgs = jvm.value; dirty(); });
       parts.push(h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'Java'),
         h('div', { class: 'col', style: { gap: '12px' } },
           h('div', { class: 'field' }, h('label', {}, 'Java flags'), jvm))));

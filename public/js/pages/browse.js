@@ -69,6 +69,9 @@ export async function mount(ctx) {
   }
   function setTab(k) {
     st.tab = k; st.page = 1; st.loaders.clear(); st.categories.clear(); st.showAll = false;
+    // Keep the address in step so Back/Forward and reloads land on this tab.
+    const want = server ? `#/s/${id}/browse/${k}` : `#/browse/${k}`;
+    if (location.hash !== want) history.replaceState(null, '', want);
     renderPills(); renderFilters(); loadInstalled().then(search);
   }
 
@@ -180,7 +183,8 @@ export async function mount(ctx) {
   }
   // A removed favorite drops out at once; one added back (Undo) needs a fresh fetch.
   const offFavs = onFavs(() => {
-    if (st.tab !== 'favorites' || !favCache) return;
+    if (st.tab !== 'favorites') { favCache = null; return; } // refetch next time the tab opens
+    if (!favCache) return;
     const have = new Set(favCache.map((x) => x.id));
     if (favIds().some((x) => !have.has(x))) favCache = null;
     search();
@@ -316,7 +320,7 @@ export async function mount(ctx) {
       e.stopPropagation();
       const r = b.getBoundingClientRect();
       if (!store.servers.length) return toast('Make a server first.', { actions: [{ label: 'New server', primary: true, run: () => go('#/new') }] });
-      menu(r.left, r.bottom + 4, [{ label: 'Install to', header: true }, ...store.servers.map((s) => { const c = compatible(hit, s); return { label: c.ok ? s.name : `${s.name} (${c.why})`, disabled: !c.ok, run: () => install(hit, s, null) }; })]);
+      menu(r.left, r.bottom + 4, [{ label: 'Install to', header: true }, ...store.servers.map((s) => { const c = compatible(hit, s); return { label: c.ok ? s.name : `${s.name} · ${c.why}`, disabled: !c.ok, run: () => install(hit, s, null) }; })]);
     });
     return b;
   }
@@ -405,7 +409,8 @@ export async function mount(ctx) {
     destroy: offFavs,
     focus(sub, arg) {
       const [tab, q] = (arg || '').split('/');
-      if (tab && TABS[tab] && tabs.includes(tab) && tab !== st.tab) setTab(tab);
+      const t2 = tab && TABS[tab] && tabs.includes(tab) ? tab : tabs[0];
+      if (t2 !== st.tab) setTab(t2);
       if (q?.startsWith('q:')) { searchIn.value = decodeURIComponent(q.slice(2)); st.q = searchIn.value; st.page = 1; search(); }
     },
   };

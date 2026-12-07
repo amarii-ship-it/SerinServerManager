@@ -454,3 +454,11 @@ body{--banner:url(img/banner-dusk.webp)}
 .trow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 120px auto;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid var(--line2)}
 .trow:first-child{border-top:0}
 .btn.quiet.on{background:var(--raised);color:var(--text)}
+
+/* power bar: readable over scrolled content, hidden behind modals */
+#powerbar{background:rgba(16,12,43,.88);padding:3px;border-radius:9px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+body:has(#app.blurred) #powerbar{filter:blur(14px);pointer-events:none}
+/* short windows: let the console page scroll instead of nesting scroll areas */
+@media (max-height:760px){.screen,body.electron .screen{height:auto}.screen .console{height:460px}.screen .side-col{overflow:visible}}
+.pills{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+.pills button{white-space:nowrap;flex:none}

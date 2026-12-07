@@ -38,8 +38,9 @@ async function act(id, action, name) {
   if (!COMMANDS[action]) throw httpError(400, 'Unknown action.');
   const server = await servers.load(id);
   if (servers.isRunning(id)) {
-    servers.command(id, COMMANDS[action](name));
-    await new Promise((r) => setTimeout(r, 600));
+    // The server answers unknown names in the console; surface that instead of silently doing nothing.
+    const unknown = await servers.commandAndWait(id, COMMANDS[action](name), /does not exist|Unknown player|No player was found|Couldn't find/i, 1500);
+    if (unknown && /add|op|ban/.test(action) && !/remove|deop|pardon/.test(action)) throw httpError(404, `No Minecraft player named ${name}.`);
     return lists(server);
   }
   if (action === 'kick') throw httpError(409, 'Server is offline.');

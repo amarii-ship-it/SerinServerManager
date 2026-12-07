@@ -14,7 +14,7 @@ export async function mount(ctx) {
     try { list = await get(`/api/servers/${id}/backups`); } catch (e) { fail(e); }
     listBox.replaceChildren(h('h3', { class: 'card-title' }, `Saved backups (${list.length})`),
       list.length ? list.map((b) => {
-        const restore = twoClick(h('button', { type: 'button', class: 'btn small' }, 'Restore'), 'Click again to restore', async () => {
+        const restore = twoClick(h('button', { type: 'button', class: 'btn small' }, 'Restore'), 'Click again', async () => {
           if (!['offline', 'crashed'].includes(d.status)) return toast('Stop the server first.', { kind: 'err' });
           try { trackTask(await post(`/api/servers/${id}/backups/${encodeURIComponent(b.file)}/restore`), { doneText: `Restored ${when(b.at)}` }); } catch (e) { fail(e); }
         });

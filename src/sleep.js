@@ -209,8 +209,8 @@ function start() {
     if (ev.status === 'offline' || ev.status === 'crashed') setTimeout(() => arm(ev.serverId).catch(() => {}), 1500);
   });
   servers.listIds().then((ids) => ids.forEach((id) => arm(id).catch(() => {}))).catch(() => {});
+  setInterval(() => idleTick().catch(() => {}), 20000).unref?.(); // checked often so the stop lands near the set time
   setInterval(() => {
-    idleTick().catch(() => {});
     servers.listIds().then((ids) => ids.forEach((id) => arm(id).catch(() => {}))).catch(() => {});
   }, 60000).unref?.();
 }

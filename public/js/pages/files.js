@@ -1,5 +1,5 @@
 // Files: browse, edit text files, upload, rename, delete with undo.
-import { get, post, api, h, emptyState, unsavedNotice, confirmBig, twoClick, plural, icon, bytes, when, menu, toast, fail, upload, pickFile } from '../core.js';
+import { get, post, api, h, emptyState, unsavedNotice, setLeaveGuard, clearLeaveGuard, confirmBig, twoClick, plural, icon, bytes, when, menu, toast, fail, upload, pickFile } from '../core.js';
 import { ic } from '../icons.js';
 
 export const key = 'files';
@@ -22,6 +22,7 @@ export async function mount(ctx) {
   const checkbox = (on, label, onChange) => { const c = h('input', { type: 'checkbox', class: 'ck', 'aria-label': label }); c.checked = on; c.addEventListener('click', (e) => e.stopPropagation()); c.addEventListener('change', () => onChange(c.checked)); return c; };
 
   let mode = 'files';
+  let editorBack = null;
   async function open(path) {
     mode = 'files'; trashBtn.classList.remove('on');
     cwd = path; selected = null; picked = new Set(); query = ''; findIn.value = '';
@@ -151,7 +152,9 @@ export async function mount(ctx) {
       if (e.key === 'Tab') { e.preventDefault(); area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); }
     });
     async function save() { try { await api('PUT', `/api/servers/${id}/files/content?path=${encodeURIComponent(path)}`, { text: area.value }); saved = area.value; saveBtn.disabled = true; notice.show(false); toast('Saved', { kind: 'ok', timeout: 1500 }); } catch (e) { fail(e); } }
-    const back = () => { if (area.value !== saved) return notice.flash(); el.replaceChildren(...browser); open(cwd); };
+    const back = () => { if (area.value !== saved) return notice.flash(); clearLeaveGuard(); editorBack = null; el.replaceChildren(...browser); open(cwd); };
+    editorBack = back;
+    setLeaveGuard(() => area.value !== saved);
     el.replaceChildren(h('div', { class: 'sec-title plain' }, h('div', { class: 'row', style: { gap: '10px' } }, h('button', { type: 'button', class: 'btn ghost', onclick: back }, '← Files'), h('h2', { class: 'mono', style: { font: '700 18px var(--mono)' } }, path)), saveBtn), h('div', { class: 'editor' }, area), notice.el);
     area.focus();
   }
@@ -182,7 +185,7 @@ export async function mount(ctx) {
   }
   const onKey = (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
-    if (e.target.closest?.('input,textarea,[contenteditable]')) return;
+    if (e.target.closest?.('input:not([type=checkbox]),textarea,[contenteditable]')) return;
     if (!el.isConnected || !undoStack.length) return;
     e.preventDefault(); undoLast();
   };
@@ -204,7 +207,7 @@ export async function mount(ctx) {
   await open('');
   return {
     el,
-    focus(sub, arg) { if (arg?.startsWith('edit:')) { const p = decodeURIComponent(arg.slice(5)); open(p.split('/').slice(0, -1).join('/')).then(() => edit(p)); } },
+    focus(sub, arg) { if (!arg && editorBack) return editorBack(); if (arg?.startsWith('edit:')) { const p = decodeURIComponent(arg.slice(5)); open(p.split('/').slice(0, -1).join('/')).then(() => edit(p)); } },
     destroy() { mainEl.removeEventListener('dragover', over); mainEl.removeEventListener('drop', drop); document.removeEventListener('keydown', onKey); },
   };
 }

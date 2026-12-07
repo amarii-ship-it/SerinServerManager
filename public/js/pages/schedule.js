@@ -22,7 +22,7 @@ export async function mount(ctx) {
   const editorBox = h('div');
 
   async function save(next, msg) {
-    try { items = await api('PUT', `/api/servers/${id}/schedules`, { items: next }); render(); if (msg) toast(msg, { kind: 'ok', timeout: 2000 }); } catch (e) { fail(e); }
+    try { items = await api('PUT', `/api/servers/${id}/schedules`, { items: next }); render(); if (msg) toast(msg, { kind: 'ok', timeout: 2000 }); return true; } catch (e) { fail(e); return false; }
   }
 
   function render() {
@@ -37,7 +37,7 @@ export async function mount(ctx) {
         switchEl(s.enabled, (on) => save(items.map((x) => (x.id === s.id ? { ...x, enabled: on } : x))), `${label} on`),
         h('button', { type: 'button', class: 'icon-btn', style: { width: '34px', height: '34px' }, 'aria-label': 'Delete', 'data-tip': 'Delete', html: ic('trash'), onclick: async () => {
           const before = items;
-          await save(items.filter((x) => x.id !== s.id));
+          if (!(await save(items.filter((x) => x.id !== s.id)))) return;
           toast(`Deleted ${label.toLowerCase()} schedule`, { actions: [{ label: 'Undo', run: () => save(before) }] });
         } }));
       return row;
@@ -73,8 +73,7 @@ export async function mount(ctx) {
           h('button', { type: 'button', class: 'btn primary', onclick: async () => {
             if (draft.when.type === 'daily' && !draft.when.days.length) return toast('Pick at least one day.', { kind: 'err' });
             if (draft.action === 'command' && !draft.command.trim()) return toast('Type a command.', { kind: 'err' });
-            await save(s ? items.map((x) => (x.id === s.id ? draft : x)) : [...items, draft], 'Saved');
-            editorBox.replaceChildren();
+            if (await save(s ? items.map((x) => (x.id === s.id ? draft : x)) : [...items, draft], 'Saved')) editorBox.replaceChildren();
           } }, 'Save')));
     };
     draw();

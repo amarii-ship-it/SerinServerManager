@@ -41,7 +41,7 @@ function showProblems(id, problems, { onFindMod }) {
     footer: [
       h('button', { type: 'button', class: 'btn ghost', style: { marginRight: 'auto' }, onclick: () => m.close() }, 'Cancel'),
       h('button', { type: 'button', class: 'btn', onclick: async () => { m.close(); try { await post(`/api/servers/${id}/start`, { skipChecks: true }); } catch (e) { fail(e); } } }, 'Start anyway'),
-      h('button', { type: 'button', class: 'btn primary', html: `<svg class="i" viewBox="0 0 24 24">${raw.backup}</svg>Backup, then start`, onclick: async () => { m.close(); try { trackTask(await post(`/api/servers/${id}/backup-then-start`), { doneText: 'Backed up. Starting.' }); } catch (e) { fail(e); } } }),
+      h('button', { type: 'button', class: 'btn primary', html: `<svg class="i" viewBox="0 0 24 24">${raw.backup}</svg>Back up, then start`, onclick: async () => { m.close(); try { trackTask(await post(`/api/servers/${id}/backup-then-start`), { doneText: 'Backed up. Starting.' }); } catch (e) { fail(e); } } }),
     ],
   });
 }
