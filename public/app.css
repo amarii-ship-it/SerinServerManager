@@ -439,7 +439,6 @@ body.electron .screen{height:calc(100vh - 70px)}
 
 /* ---------- art: page banners ---------- */
 body{--banner:url(img/banner-dusk.webp)}
-body[data-banner=jungle]{--banner:url(img/banner-jungle.webp)}
 .page>.sec-title:first-child:not(.plain){min-height:132px;align-items:flex-end;padding:22px 24px;border-radius:18px;border:1px solid var(--line);
   background:linear-gradient(90deg,rgba(16,12,43,.94),rgba(16,12,43,.62) 45%,rgba(16,12,43,.18)),linear-gradient(0deg,rgba(16,12,43,.55),transparent 60%),var(--banner) center 42%/cover}
 .page>.sec-title:first-child:not(.plain) h2{font-size:30px;text-shadow:0 2px 12px rgba(0,0,0,.45)}

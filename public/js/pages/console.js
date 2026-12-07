@@ -3,6 +3,7 @@ import { store, get, post, api, h, icon, unsavedNotice, switchEl, duration, when
 import { ic, raw } from '../icons.js';
 import { softwareTile, softwareGlyph } from '../software.js';
 import { startServer } from '../startcheck.js';
+import { setBanner, BANNERS } from '../app.js';
 
 export const key = 'console';
 const MAX_LINES = 1500;
@@ -40,8 +41,9 @@ export async function mount(ctx) {
   hero.addEventListener('contextmenu', (e) => {
     if (e.target.closest('button,input,a')) return;
     e.preventDefault();
-    const pick = (banner) => async () => { try { d = { ...d, ...(await api('PATCH', `/api/servers/${id}`, { banner })) }; document.body.dataset.banner = banner; const s = store.servers.find((x) => x.id === id); if (s) s.banner = banner; } catch (err) { fail(err); } };
-    menu(e.clientX, e.clientY, [{ label: 'Banner', header: true }, { label: 'Dusk castle', icon: d.banner === 'dusk' ? 'check' : null, run: pick('dusk') }, { label: 'Jungle temple', icon: d.banner === 'jungle' ? 'check' : null, run: pick('jungle') }]);
+    const pick = (banner) => async () => { try { d = { ...d, ...(await api('PATCH', `/api/servers/${id}`, { banner })) }; setBanner(banner); const s = store.servers.find((x) => x.id === id); if (s) s.banner = banner; } catch (err) { fail(err); } };
+    menu(e.clientX, e.clientY, [{ label: 'Banner', header: true }, { label: 'Random', icon: !BANNERS[d.banner] ? 'check' : null, run: pick('random') },
+      ...Object.entries(BANNERS).map(([k, label]) => ({ label, icon: d.banner === k ? 'check' : null, run: pick(k) }))]);
   });
 
   function renderHeader() {

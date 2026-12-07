@@ -19,6 +19,17 @@ const updateCounts = new Map(); // serverId -> number of mod updates
 export function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
 window.serinGo = go;
 
+// Banner art rotates at random on each page, unless a server has one pinned.
+export const BANNERS = { dusk: 'Dusk castle', jungle: 'Jungle temple' };
+let lastBanner = null;
+export function setBanner(pinned) {
+  const names = Object.keys(BANNERS);
+  let name = names.includes(pinned) ? pinned : null;
+  if (!name) { const pool = names.filter((n) => n !== lastBanner); name = pool[Math.floor(Math.random() * pool.length)]; }
+  lastBanner = name;
+  document.body.style.setProperty('--banner', `url(img/banner-${name}.webp)`);
+}
+
 function parse() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 's' && p[1]) return { server: p[1], page: p[2] || 'console', arg: p.slice(3).join('/') };
@@ -39,7 +50,7 @@ const serverById = (id) => store.servers.find((s) => s.id === id);
 async function route() {
   closeAllModals(); closeMenu(); closePopovers();
   const r = parse();
-  document.body.dataset.banner = r.app ? 'jungle' : serverById(r.server)?.banner || 'dusk';
+  setBanner(r.app ? 'random' : serverById(r.server)?.banner);
   if (r.app) {
     store.current = null;
     renderNav();
