@@ -1,7 +1,7 @@
 'use strict';
 // Starts the engine: API, live events, backup scheduler. Used by the desktop app and by `npm run engine`.
 const { createServer } = require('./api');
-const backups = require('./backups');
+const schedule = require('./schedule');
 const servers = require('./servers');
 const { runTask } = require('./events');
 const { DIRS } = require('./util');
@@ -16,7 +16,7 @@ function startEngine({ port = Number(process.env.SERIN_PORT) || 0, host = '127.0
       actualPort = server.address().port;
       ok.add(`127.0.0.1:${actualPort}`);
       ok.add(`localhost:${actualPort}`);
-      backups.startScheduler(runTask);
+      schedule.start(runTask);
       resolve({ port: actualPort, url: `http://127.0.0.1:${actualPort}/`, close: () => server.close(), stopAll: servers.stopAll, dataDir: DIRS.data });
     });
   });

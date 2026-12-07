@@ -2,13 +2,14 @@
 import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover } from './core.js';
 import { ic, logo, warnIcon } from './icons.js';
 import { softwareTile, softwareGlyph, SOFTWARE } from './software.js';
+import { startServer } from './startcheck.js';
 
 const PAGES = {
   console: () => import('./pages/console.js'), config: () => import('./pages/console.js'),
   files: () => import('./pages/files.js'),
   datapacks: () => import('./pages/content.js'), mods: () => import('./pages/content.js'), modpack: () => import('./pages/content.js'),
   browse: () => import('./pages/browse.js'),
-  jar: () => import('./pages/jar.js'), players: () => import('./pages/players.js'), backups: () => import('./pages/backups.js'), connect: () => import('./pages/connect.js'),
+  jar: () => import('./pages/jar.js'), schedule: () => import('./pages/schedule.js'), players: () => import('./pages/players.js'), backups: () => import('./pages/backups.js'), connect: () => import('./pages/connect.js'),
 };
 const nav = document.getElementById('nav');
 const main = document.getElementById('main');
@@ -87,7 +88,7 @@ async function mount(key, loader, ctx) {
 // ---------- nav ----------
 const ITEMS = [
   ['console', 'Console', 'console'], ['config', 'Config', 'config'], ['files', 'Files', 'folder'], ['datapacks', 'Datapacks', 'datapack'],
-  ['mods', 'Mods', 'mods'], ['modpack', 'Modpack', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['connect', 'Connect', 'globe'],
+  ['mods', 'Mods', 'mods'], ['modpack', 'Modpack', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['schedule', 'Schedule', 'clock'], ['connect', 'Connect', 'globe'],
 ];
 
 function statusLabel(s) {
@@ -104,7 +105,27 @@ export function serverIcon(s, size = 38) {
   return wrap;
 }
 
+// Small Start / Restart / Stop bar on every server page except Console.
+const powerbar = h('div', { id: 'powerbar', class: 'hidden', role: 'toolbar', 'aria-label': 'Server power' });
+document.body.append(powerbar);
+function renderPowerbar(page) {
+  const s = store.current ? serverById(store.current) : null;
+  const show = !!s && page !== 'console' && page !== 'config' && !!parse().server;
+  document.body.classList.toggle('has-powerbar', show);
+  powerbar.classList.toggle('hidden', !show);
+  if (!show) return;
+  const st = s.status;
+  const live = st === 'online' || st === 'starting';
+  const b = (cls, icoName, label, disabled, run) => h('button', { type: 'button', class: `btn ${cls}`, disabled, html: ic(icoName) + label, onclick: run });
+  powerbar.replaceChildren(
+    h('span', { class: 'st' }, h('i', { style: { background: DOT[st] || DOT.offline } }), statusLabel(st)),
+    b('start', 'play', 'Start', live || st === 'stopping', () => startServer(s.id, { onFindMod: (q) => go(`#/s/${s.id}/browse/${contentKind(s.type) || 'datapacks'}/q:${encodeURIComponent(q)}`) })),
+    b('', 'restart', 'Restart', !live, () => fetch(`/api/servers/${s.id}/restart`, { method: 'POST', headers: { 'x-serin': '1' } })),
+    b('stop', 'stop', st === 'stopping' ? 'Force stop' : 'Stop', !(live || st === 'stopping'), () => fetch(`/api/servers/${s.id}/${st === 'stopping' ? 'kill' : 'stop'}`, { method: 'POST', headers: { 'x-serin': '1' } })));
+}
+
 function renderNav(active = parse().page) {
+  renderPowerbar(active);
   const s = store.current ? serverById(store.current) : null;
   const items = [];
   items.push(h('div', { class: 'brand', html: logo(30, 44) + '<span>Serin Manager</span>' }));

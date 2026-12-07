@@ -26,7 +26,7 @@ export async function mount(ctx) {
     const el = h('div', { class: 'page', style: { maxWidth: '760px', paddingTop: '10vh' } },
       h('div', { class: 'col', style: { alignItems: 'center', gap: '14px', textAlign: 'center' } },
         h('div', { html: logo(48, 70) }),
-        h('h1', { style: { font: '900 34px var(--head)' } }, 'Serin Manager'),
+        h('h1', { style: { font: '800 34px var(--head)' } }, 'Serin Manager'),
         h('div', { class: 'soft-strip', style: { marginTop: '10px' } }, ['vanilla', 'paper', 'purpur', 'fabric', 'forge', 'neoforge'].map((t) => softwareTile(t, 40)))),
       h('div', { class: 'types', style: { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', marginTop: '24px' } },
         h('a', { class: 'type', href: '#/new', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('plus') }), h('span', { class: 'tx' }, h('b', {}, 'New server'))),

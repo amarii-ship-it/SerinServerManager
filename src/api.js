@@ -17,6 +17,7 @@ const modrinth = require('./modrinth');
 const backups = require('./backups');
 const players = require('./players');
 const creator = require('./creator');
+const schedule = require('./schedule');
 const { installedJava } = require('./java');
 
 const PUBLIC = path.join(ROOT, 'public');
@@ -355,6 +356,10 @@ route('GET', '/api/servers/:id/backups/:file/download', async ({ p, res }) => {
   await sendFile(res, f, { download: path.basename(f) });
 });
 route('POST', '/api/servers/:id/backups/open', ({ p }) => { fs.mkdirSync(backups.dirFor(p.id), { recursive: true }); openPath(backups.dirFor(p.id)); return { ok: true }; });
+
+// ---------- schedule ----------
+route('GET', '/api/servers/:id/schedules', ({ p }) => schedule.list(p.id));
+route('PUT', '/api/servers/:id/schedules', async ({ p, req }) => schedule.save(p.id, (await body(req)).items));
 
 // ---------- uploads, import, modpacks ----------
 route('POST', '/api/uploads', async ({ req, url }) => {

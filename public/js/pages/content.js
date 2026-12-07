@@ -170,7 +170,7 @@ export async function mount(ctx) {
         h('div', { class: 'row wrap', style: { gap: '8px' } },
           info.newer.length ? h('button', { type: 'button', class: 'btn primary', html: ic('download') + `Update pack (${info.newer[0].version})`, onclick: () => packUpdates(info.newer) }) : p.source === 'modrinth' ? h('span', { class: 'tag', style: { color: 'var(--ok)' } }, 'Latest version') : null,
           h('button', { type: 'button', class: 'btn', html: ic('upload') + 'Export for players', 'data-tip': '.mrpack for the Modrinth App', onclick: exportPack }),
-          h('a', { class: 'btn ghost', href: '#/import' }, 'New server from a modpack'))));
+          h('button', { type: 'button', class: 'btn', html: ic('compass') + 'Browse modpacks', onclick: () => go(`#/s/${id}/browse/modpacks`) }))));
   }
   function packUpdates(newer) {
     const m = modal({

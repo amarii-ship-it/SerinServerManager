@@ -19,8 +19,9 @@ async function search({ query = '', kind = 'mod', loaders = [], mc, versions = [
   if (versions.length) facets.push(versions.map((v) => `versions:${v}`));
   if (loaders.length) facets.push(loaders.map((l) => `categories:${l}`));
   for (const c of categories) facets.push([`categories:${c}`]);
-  if (env.includes('server')) facets.push(['server_side:required', 'server_side:optional']);
-  if (env.includes('client')) facets.push(['client_side:required', 'client_side:optional']);
+  // "!= unsupported" keeps mods whose side is unknown; many older mods never set it.
+  if (env.includes('server')) facets.push(['server_side!=unsupported']);
+  if (env.includes('client')) facets.push(['client_side!=unsupported']);
   const d = await fetchJson(`${API}/search?${q({ query, facets, offset: String(offset), limit: String(Math.min(100, limit)), index: sort })}`);
   return {
     total: d.total_hits,

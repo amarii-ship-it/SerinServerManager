@@ -78,19 +78,4 @@ async function remove(id, file) {
   await fsp.rm(path.join(dirFor(id), file), { force: true });
 }
 
-/** Every minute: run due automatic backups. */
-function startScheduler(runTask) {
-  setInterval(async () => {
-    for (const id of await servers.listIds()) {
-      const s = await servers.load(id).catch(() => null);
-      if (!s?.backupEveryHours) continue;
-      if (Date.now() - (s.lastBackup || 0) < s.backupEveryHours * 3600e3) continue;
-      if (servers.rt(id).backingUp) continue;
-      servers.rt(id).backingUp = true;
-      runTask({ label: `Backing up ${s.name}`, serverId: id }, (task) => create(id, { auto: true, task })).id;
-      setTimeout(() => { servers.rt(id).backingUp = false; }, 60e3);
-    }
-  }, 60e3);
-}
-
-module.exports = { list, create, restore, remove, dirFor, startScheduler };
+module.exports = { list, create, restore, remove, dirFor };

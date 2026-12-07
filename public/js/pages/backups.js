@@ -24,19 +24,15 @@ export async function mount(ctx) {
       }) : emptyState('backup', 'No backups yet'));
   }
   const patch = async (b) => { try { d = { ...d, ...(await api('PATCH', `/api/servers/${id}`, b)) }; } catch (e) { fail(e); } };
-  const every = h('select', { class: 'in', 'aria-label': 'Every' }, [1, 2, 3, 6, 12, 24].map((n) => h('option', { value: n, selected: (d.backupEveryHours || 6) === n }, n === 1 ? 'Every hour' : `Every ${n} hours`)));
-  every.addEventListener('change', () => patch({ backupEveryHours: Number(every.value) }));
-  const keep = h('select', { class: 'in', 'aria-label': 'Keep' }, [3, 5, 10, 20, 50].map((n) => h('option', { value: n, selected: (d.backupKeep || 10) === n }, `Keep ${n}`)));
+  const keep = h('select', { class: 'in', 'aria-label': 'Automatic backups to keep' }, [3, 5, 10, 20, 50].map((n) => h('option', { value: n, selected: (d.backupKeep || 10) === n }, String(n))));
   keep.addEventListener('change', () => patch({ backupKeep: Number(keep.value) }));
-  const autoRow = h('div', { class: 'row wrap', style: { gap: '10px' } }, every, keep);
-  autoRow.classList.toggle('hidden', !d.backupEveryHours);
   el.append(
     h('div', { class: 'sec-title' }, h('h2', {}, 'Backups'), h('div', { class: 'row', style: { gap: '8px' } },
       h('button', { type: 'button', class: 'btn quiet', html: ic('folder') + 'Open folder', onclick: () => post(`/api/servers/${id}/backups/open`).catch(fail) }),
       h('button', { type: 'button', class: 'btn primary', html: ic('backup') + 'Create backup', onclick: async () => { try { trackTask(await post(`/api/servers/${id}/backups`), { doneText: 'Backup created', onDone: load }); } catch (e) { fail(e); } } }))),
-    h('section', { class: 'card col', style: { gap: '12px' } },
-      h('div', { class: 'row between' }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Automatic backups'), switchEl(!!d.backupEveryHours, async (on) => { await patch({ backupEveryHours: on ? Number(every.value) : 0 }); autoRow.classList.toggle('hidden', !on); }, 'Automatic backups')),
-      autoRow),
+    h('section', { class: 'card row between wrap', style: { gap: '12px' } },
+      h('div', { class: 'row', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Automatic backups'), h('a', { class: 'btn small', href: `#/s/${id}/schedule`, html: ic('clock') + 'Schedule' })),
+      h('label', { class: 'row', style: { gap: '10px', fontWeight: 600 } }, 'Keep', keep)),
     listBox);
   load();
   return { el, onEvent(ev) { if (ev.serverId === id && ev.type === 'status') d.status = ev.status; if (ev.type === 'task' && ev.task.serverId === id && ev.task.status === 'done') load(); } };

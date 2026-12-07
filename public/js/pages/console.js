@@ -73,7 +73,7 @@ export async function mount(ctx) {
   }
 
   function renameInline() {
-    const input = h('input', { class: 'in', value: d.name, style: { font: '900 24px var(--head)', height: '40px', width: '360px' } });
+    const input = h('input', { class: 'in', value: d.name, style: { font: '800 24px var(--head)', height: '40px', width: '360px' } });
     const done = async (save) => {
       const name = input.value.trim();
       input.replaceWith(title);
@@ -170,7 +170,8 @@ export async function mount(ctx) {
     const good = h('section', { class: 'good-block', role: 'status', html: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">${raw.okDot}</svg>server is good lalala` });
     if (!real.length) {
       const upd = list.find((i) => i.local);
-      statusBox.replaceChildren(h('div', { class: 'col', style: { gap: '12px' } }, good, upd ? h('button', { type: 'button', class: 'tile row', style: { gap: '10px', textAlign: 'left', color: 'var(--text)', font: '700 14px var(--ui)' }, onclick: () => go(`#/s/${id}/mods/updates`), html: `<svg width="18" height="18" viewBox="0 0 24 24" style="fill:var(--accent)">${raw.download}</svg><span class="grow">${upd.title}</span><span class="tag update">Review</span>` }) : null));
+      const idle = d.status === 'online' ? good : h('section', { class: 'idle-block', role: 'status' }, h('i'), { starting: 'server is starting', stopping: 'server is stopping' }[d.status] || 'server is stopped');
+      statusBox.replaceChildren(h('div', { class: 'col', style: { gap: '12px' } }, idle, upd ? h('button', { type: 'button', class: 'tile row', style: { gap: '10px', textAlign: 'left', color: 'var(--text)', font: '700 14px var(--ui)' }, onclick: () => go(`#/s/${id}/mods/updates`), html: `<svg width="18" height="18" viewBox="0 0 24 24" style="fill:var(--accent)">${raw.download}</svg><span class="grow">${upd.title}</span><span class="tag update">Review</span>` }) : null));
       return;
     }
     const wrap = h('section', { class: 'issues', role: 'alert', style: real.length ? null : { borderColor: 'var(--line)' } },
@@ -208,7 +209,10 @@ export async function mount(ctx) {
   function renderTiles() {
     tiles.replaceChildren(
       h('div', { class: 'tile' }, h('div', { class: 'k' }, 'Uptime'), h('div', { class: 'v' }, d.status === 'online' && d.startedAt ? duration(Date.now() - d.startedAt) : '—')),
-      h('div', { class: 'tile' }, h('div', { class: 'k' }, 'Last backup'), h('div', { class: 'v' }, d.lastBackup ? when(d.lastBackup).replace(/^Today, /, '') : 'Never')));
+      h('div', { class: 'tile hoverable', tabindex: '0' }, h('div', { class: 'k' }, 'Last backup'), h('div', { class: 'v' }, d.lastBackup ? when(d.lastBackup).replace(/^Today, /, '') : 'Never'),
+        h('div', { class: 'pop-acts' },
+          h('button', { type: 'button', class: 'btn small primary', html: ic('backup') + 'Back up now', onclick: async () => { try { trackTask(await post(`/api/servers/${id}/backups`), { doneText: 'Backup created' }); } catch (e) { fail(e); } } }),
+          h('a', { class: 'btn small', href: `#/s/${id}/backups` }, 'Backups'))));
   }
   const playersCard = h('section', { class: 'players-card', 'aria-label': 'Players' });
   playersCard.addEventListener('dblclick', (e) => { if (!e.target.closest('.switch')) go(`#/s/${id}/players`); });
@@ -422,7 +426,7 @@ export async function mount(ctx) {
     onEvent(ev) {
       if (ev.serverId && ev.serverId !== id) return;
       if (ev.type === 'log') { d.logs.push(ev.entry); appendLines([ev.entry]); }
-      else if (ev.type === 'status') { d.status = ev.status; d.startedAt = ev.startedAt; if (ev.status === 'starting') { d.samples = []; } renderHeader(); renderTiles(); renderPlayers(); }
+      else if (ev.type === 'status') { d.status = ev.status; d.startedAt = ev.startedAt; if (ev.status === 'starting') { d.samples = []; } renderHeader(); renderTiles(); renderPlayers(); renderIssues(); }
       else if (ev.type === 'stats') { d.samples.push(ev.sample); if (d.samples.length > 200) d.samples.shift(); if (!perfQueued) { perfQueued = true; requestAnimationFrame(() => { perfQueued = false; renderPerf(); }); } }
       else if (ev.type === 'players') { d.players = ev.players; renderPlayers(); renderMotdPreview(); get(`/api/servers/${id}/players`).then((l) => { lists = l; renderPlayers(); }).catch(() => {}); }
       else if (ev.type === 'issues') { d.issues = ev.issues; renderIssues(); }

@@ -1,5 +1,5 @@
 // Browse: a Modrinth catalog. Open browsing, or locked to one server's Minecraft version and loader.
-import { store, get, post, h, emptyState, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
+import { store, get, post, h, emptyState, confirmBig, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
 import { softwareGlyph, modrinthGlyph, logoUrl, PICTURE } from '../software.js';
@@ -25,11 +25,11 @@ export async function mount(ctx) {
   const { id, go } = ctx;
   const server = id ? await get(`/api/servers/${id}`) : null;
   const kind = server ? contentKind(server.type) : null;
-  const tabs = server ? [...(kind === 'mods' ? ['mods'] : kind === 'plugins' ? ['plugins'] : []), 'datapacks'] : ['mods', 'plugins', 'datapacks', 'modpacks'];
+  const tabs = server ? [...(kind === 'mods' ? ['mods'] : kind === 'plugins' ? ['plugins'] : []), 'datapacks', ...(kind === 'mods' ? ['modpacks'] : [])] : ['mods', 'plugins', 'datapacks', 'modpacks'];
   let tagsData = null;
   get('/api/modrinth/tags').then((t) => { tagsData = t; renderFilters(); }).catch(() => {});
 
-  const st = { tab: tabs[0], q: '', sort: 'relevance', limit: Number(localStorage.browseLimit || 20), page: 1, versions: new Set(), loaders: new Set(), categories: new Set(), env: new Set(), lockVersion: !!server, lockLoader: !!server, lockEnv: !!server, hideInstalled: false, snapshots: false, open: { version: true, loader: true, category: true, env: true } };
+  const st = { tab: tabs[0], q: '', sort: 'relevance', limit: Number(localStorage.browseLimit || 20), page: 1, versions: new Set(), loaders: new Set(), categories: new Set(), env: new Set(), lockVersion: !!server, lockLoader: !!server, lockEnv: !!server, hideInstalled: false, showAll: false, snapshots: false, open: { version: true, loader: true, category: true, env: true } };
   let installed = new Set();
   let total = 0;
   let reqId = 0;
@@ -61,7 +61,7 @@ export async function mount(ctx) {
     pills.replaceChildren(...tabs.map((k) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(st.tab === k), class: st.tab === k ? 'on' : '', onclick: () => setTab(k) }, TABS[k][0])));
   }
   function setTab(k) {
-    st.tab = k; st.page = 1; st.loaders.clear(); st.categories.clear();
+    st.tab = k; st.page = 1; st.loaders.clear(); st.categories.clear(); st.showAll = false;
     renderPills(); renderFilters(); loadInstalled().then(search);
   }
 
@@ -73,9 +73,9 @@ export async function mount(ctx) {
   }
 
   // ---------- filters ----------
-  const effVersions = () => (server && st.lockVersion ? [server.mc] : [...st.versions]);
-  const effLoaders = () => (st.tab === 'datapacks' ? [] : server && st.lockLoader ? LOADERS[server.type] : [...st.loaders]);
-  const effEnv = () => (server && st.lockEnv && st.tab !== 'datapacks' ? ['server'] : [...st.env]);
+  const effVersions = () => (server && st.lockVersion && !st.showAll ? [server.mc] : [...st.versions]);
+  const effLoaders = () => (st.tab === 'datapacks' ? [] : server && st.lockLoader && !st.showAll ? LOADERS[server.type] : [...st.loaders]);
+  const effEnv = () => (server && st.lockEnv && st.tab !== 'datapacks' && !st.showAll ? ['server'] : [...st.env]);
 
   function section(keyName, title, body) {
     const open = st.open[keyName];
@@ -133,9 +133,28 @@ export async function mount(ctx) {
       const res = await get(`/api/modrinth/search?${p}`);
       if (my !== reqId) return;
       hits = res.hits; total = res.total;
+      notice.replaceChildren();
       renderResults(); renderPager();
+      checkHidden(my);
       document.getElementById('main').scrollTo({ top: 0 });
     } catch (e) { if (my === reqId) results.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+  }
+
+  // When the server's filters hide matches, say how many and offer to show them.
+  const notice = h('div');
+  async function checkHidden(my) {
+    if (!server || !st.q || !(st.lockVersion || st.lockLoader)) return;
+    if (st.showAll) {
+      notice.replaceChildren(h('div', { class: 'fitnote' }, h('span', { class: 'grow' }, 'Showing everything.'), h('button', { type: 'button', class: 'btn small', onclick: () => { st.showAll = false; st.page = 1; search(); } }, `Only ${server.typeLabel} ${server.mc}`)));
+      return;
+    }
+    try {
+      const p = new URLSearchParams({ q: st.q, kind: TABS[st.tab][1], categories: [...st.categories].join(','), limit: '1' });
+      const all = await get(`/api/modrinth/search?${p}`);
+      if (my !== reqId) return;
+      const extra = all.total - total;
+      if (extra > 0) notice.replaceChildren(h('div', { class: 'fitnote' }, h('span', { html: ic('warn').replace('class="i ', 'class="i warnc ') }), h('span', { class: 'grow' }, `${extra} more for other versions or loaders.`), h('button', { type: 'button', class: 'btn small', onclick: () => { st.showAll = true; st.page = 1; search(); } }, 'Show them')));
+    } catch {}
   }
 
   function renderPager() {
@@ -177,7 +196,31 @@ export async function mount(ctx) {
     } catch (e) { fail(e); if (btn) { btn.disabled = false; btn.innerHTML = ic('plus') + 'Install'; } }
   }
 
+  function whyNot(hit) {
+    if (!server || st.tab === 'modpacks') return null;
+    const c = compatible(hit, server);
+    if (c.ok) return null;
+    if (!(hit.versions || []).includes(server.mc)) return `No ${server.mc} version`;
+    const has = ['fabric', 'forge', 'neoforge', 'quilt', 'paper', 'purpur', 'spigot', 'bukkit', 'folia'].filter((l) => (hit.allCategories || hit.categories || []).includes(l)).map(NICE);
+    return has.length ? `${has.join(', ')} only` : c.why;
+  }
+
+  async function switchPack(hit, versionId) {
+    if (!['offline', 'crashed'].includes(server.status)) return toast('Stop the server first.', { kind: 'err' });
+    const ok = await confirmBig({ title: `Switch to ${hit.title}?`, body: 'Replaces the current pack\'s mods. Backs up first.', confirm: 'Switch pack', danger: false });
+    if (!ok) return;
+    try {
+      if (!versionId) {
+        const vs = await get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: effLoaders().join(','), mc: effVersions()[0] || '' })}`);
+        versionId = vs[0]?.id;
+        if (!versionId) return toast('No version fits this server.', { kind: 'err' });
+      }
+      trackTask(await post(`/api/servers/${id}/pack/update`, { versionId }), { doneText: `Switched to ${hit.title}` });
+    } catch (e) { fail(e); }
+  }
+
   function installButton(hit) {
+    if (st.tab === 'modpacks' && server) return h('button', { type: 'button', class: 'inst', html: ic('cube') + 'Switch to this', onclick: (e) => { e.stopPropagation(); switchPack(hit); } });
     if (st.tab === 'modpacks') return h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Create server', onclick: (e) => { e.stopPropagation(); go(`#/import/modrinth:${hit.id}`); } });
     if (server) {
       if (installed.has(hit.id)) return h('button', { type: 'button', class: 'inst done', disabled: true, html: ic('check') + 'Installed' });
@@ -221,7 +264,7 @@ export async function mount(ctx) {
     results.replaceChildren(...list.map((hit) => {
       const card = h('article', { class: 'hit', tabindex: '0' },
         hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'ico' }, hit.title[0]),
-        h('div', { class: 'mid' }, h('div', { class: 'ttl' }, h('b', {}, hit.title), h('span', {}, `by ${hit.author}`)), h('div', { class: 'desc' }, hit.description), h('div', { class: 'tags' }, tagsFor(hit))),
+        h('div', { class: 'mid' }, h('div', { class: 'ttl' }, h('b', {}, hit.title), h('span', {}, `by ${hit.author}`), whyNot(hit) ? h('span', { class: 'tag err' }, whyNot(hit)) : null), h('div', { class: 'desc' }, hit.description), h('div', { class: 'tags' }, tagsFor(hit))),
         h('div', { class: 'rt' }, installButton(hit),
           h('div', { class: 'stats' }, h('span', { 'data-tip': 'Downloads', html: ic('download') }, num(hit.downloads)), h('span', { 'data-tip': 'Followers', html: ic('heart') }, num(hit.follows))),
           h('div', { class: 'stats' }, h('span', { html: ic('clock') }, ago(hit.updated)))));
@@ -239,7 +282,8 @@ export async function mount(ctx) {
       const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
       const vrows = versions.slice(0, 30).map((v) => {
         let act;
-        if (st.tab === 'modpacks') act = h('button', { type: 'button', class: 'btn small', onclick: () => { m.close(); go(`#/import/modrinth:${hit.id}`); } }, 'Create server');
+        if (st.tab === 'modpacks' && server) act = h('button', { type: 'button', class: 'btn small primary', onclick: () => { m.close(); switchPack(hit, v.id); } }, 'Switch');
+        else if (st.tab === 'modpacks') act = h('button', { type: 'button', class: 'btn small', onclick: () => { m.close(); go(`#/import/modrinth:${hit.id}`); } }, 'Create server');
         else if (server) {
           const ok = v.game_versions.includes(server.mc) && (st.tab === 'datapacks' || v.loaders.some((l) => LOADERS[server.type].includes(l)));
           act = h('button', { type: 'button', class: 'btn small' + (ok ? ' primary' : ''), disabled: !ok, onclick: (e) => { m.close(); install(hit, server, null, v.id); } }, ok ? 'Install' : 'Incompatible');
@@ -258,7 +302,7 @@ export async function mount(ctx) {
   }
 
   const el = h('div', { class: 'browse' },
-    h('div', { class: 'col', style: { gap: '16px' } }, head, pills, searchBox, h('div', { class: 'row wrap', style: { gap: '8px' } }, sortSel, viewSel, pager), results, h('div', { class: 'row' }, pagerBottom)),
+    h('div', { class: 'col', style: { gap: '16px' } }, head, pills, searchBox, h('div', { class: 'row wrap', style: { gap: '8px' } }, sortSel, viewSel, pager), notice, results, h('div', { class: 'row' }, pagerBottom)),
     filters);
   renderPills(); renderFilters();
   await loadInstalled();
