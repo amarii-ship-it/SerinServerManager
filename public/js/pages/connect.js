@@ -17,11 +17,11 @@ export async function mount(ctx) {
     h('div', { class: 'cols' },
       addr('This PC', `localhost${port}`, null, 'monitor'),
       addr('Same Wi-Fi', `${c.lan}${port}`, null, 'wifi'),
-      addr('Over the internet', c.publicIp ? `${c.publicIp}${port}` : 'Offline', 'Works after one of the setups below.', 'globe')),
+      addr('Over the internet', c.publicIp ? `${c.publicIp}${port}` : 'Offline', null, 'globe')),
     h('div', { class: 'cols' },
       h('section', { class: 'card col', style: { flex: '1 1 380px', gap: '10px' } },
         h('h3', { class: 'card-title' }, 'Option 1: playit.gg'),
-        h('span', { class: 'muted' }, 'Free. No router changes. Friends get an address like name.joinmc.link.'),
+        h('span', { class: 'muted' }, 'Free. No router changes.'),
         h('ol', { class: 'steps-list' },
           h('li', {}, 'Download playit from ', h('a', { href: 'https://playit.gg/download', target: '_blank', rel: 'noopener' }, 'playit.gg'), ' and run it.'),
           h('li', {}, 'Sign in and add a tunnel: Minecraft Java.'),
@@ -29,15 +29,16 @@ export async function mount(ctx) {
           h('li', {}, 'Share the address it shows.'))),
       h('section', { class: 'card col', style: { flex: '1 1 380px', gap: '10px' } },
         h('h3', { class: 'card-title' }, 'Option 2: Port forwarding'),
-        h('span', { class: 'muted' }, 'Uses your own internet address. Needs router access.'),
+        h('span', { class: 'muted' }, 'Needs router access.'),
         h('ol', { class: 'steps-list' },
           h('li', {}, 'Open your router page. Usually ', h('span', { class: 'mono txt' }, '192.168.1.1'), ' or ', h('span', { class: 'mono txt' }, '192.168.0.1'), '.'),
-          h('li', {}, 'Find Port Forwarding. Sometimes under Advanced or NAT.'),
+          h('li', {}, 'Find Port Forwarding.'),
           h('li', {}, `Forward TCP port ${c.port} to `, h('span', { class: 'mono txt' }, c.lan), '.'),
           h('li', {}, 'Allow Java through Windows Firewall when asked.'),
           h('li', {}, 'Share the internet address above.')))),
     h('section', { class: 'card col', style: { gap: '8px' } },
       h('h3', { class: 'card-title' }, 'Your own domain'),
-      h('span', { class: 'muted' }, `With a domain you own, add an A record pointing to ${c.publicIp || 'your internet address'}. For a port other than 25565, add an SRV record _minecraft._tcp with port ${c.port}.`)));
+      h('div', { class: 'mono txt' }, `A record → ${c.publicIp || 'your internet address'}`),
+      c.port !== 25565 ? h('div', { class: 'mono txt' }, `SRV _minecraft._tcp → port ${c.port}`) : null));
   return { el };
 }

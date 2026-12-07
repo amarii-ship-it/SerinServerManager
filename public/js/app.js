@@ -176,7 +176,7 @@ async function boot() {
   window.serin?.onUpdate?.((u) => {
     if (u.status === 'ready' && shownFor !== u.version) {
       shownFor = u.version;
-      toast(`Update ready: ${u.version}`, { timeout: 0, detail: 'Running servers stop safely first.', actions: [{ label: 'Restart', primary: true, run: () => window.serin.installUpdate() }] });
+      toast(`Update ready: ${u.version}`, { timeout: 0, actions: [{ label: 'Restart', primary: true, run: () => window.serin.installUpdate() }] });
     }
   });
   route();

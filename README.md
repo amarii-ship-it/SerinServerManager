@@ -1,6 +1,6 @@
 # Serin Server Manager
 
-Run Minecraft servers on your own PC, with the simple controls of a hosting panel.
+Minecraft servers on your own PC.
 
 In the app it's called **Serin Manager**. On your PC, search for **Serin Server Manager**.
 

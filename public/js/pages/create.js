@@ -4,7 +4,7 @@ import { softwareTile, GRASS_SVG } from '../software.js';
 import { ic, logo } from '../icons.js';
 
 export const key = 'create';
-const HINTS = { vanilla: 'No mods', paper: 'Plugins, faster', purpur: 'Plugins, more options', fabric: 'Mods', forge: 'Mods', neoforge: 'Mods' };
+const HINTS = { vanilla: 'No mods', paper: 'Plugins', purpur: 'Plugins', fabric: 'Mods', forge: 'Mods', neoforge: 'Mods' };
 const DEFAULT_GB = { vanilla: 4, paper: 4, purpur: 4, fabric: 6, forge: 6, neoforge: 6 };
 
 export function memoryField(initialGb, onChange) {
@@ -27,11 +27,10 @@ export async function mount(ctx) {
       h('div', { class: 'col', style: { alignItems: 'center', gap: '14px', textAlign: 'center' } },
         h('div', { html: logo(48, 70) }),
         h('h1', { style: { font: '900 34px var(--head)' } }, 'Serin Manager'),
-        h('p', { class: 'muted', style: { margin: 0 } }, 'Minecraft servers on this PC.'),
         h('div', { class: 'soft-strip', style: { marginTop: '10px' } }, ['vanilla', 'paper', 'purpur', 'fabric', 'forge', 'neoforge'].map((t) => softwareTile(t, 40)))),
       h('div', { class: 'types', style: { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', marginTop: '24px' } },
-        h('a', { class: 'type', href: '#/new', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('plus') }), h('span', { class: 'tx' }, h('b', {}, 'New server'), h('span', {}, 'Vanilla, Paper, Fabric, Forge or NeoForge'))),
-        h('a', { class: 'type', href: '#/import', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('import') }), h('span', { class: 'tx' }, h('b', {}, 'Import server'), h('span', {}, 'From a host, a folder or a Modrinth modpack')))));
+        h('a', { class: 'type', href: '#/new', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('plus') }), h('span', { class: 'tx' }, h('b', {}, 'New server'))),
+        h('a', { class: 'type', href: '#/import', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('import') }), h('span', { class: 'tx' }, h('b', {}, 'Import server')))));
     return { el };
   }
 

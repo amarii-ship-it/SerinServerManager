@@ -105,7 +105,7 @@ async function installWithDeps({ projectId, versionId }, dir, ctx) {
     const item = queue.shift();
     let v = item.versionId ? await version(item.versionId) : await bestVersion(item.projectId, ctx);
     if (!v) {
-      if (item.projectId === projectId) throw httpError(404, 'No version of this project fits this server.');
+      if (item.projectId === projectId) throw httpError(404, 'No version fits this server.');
       ctx.log?.(`Skipped a dependency: no compatible version`);
       continue;
     }

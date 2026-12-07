@@ -1,6 +1,7 @@
 // Mods / Plugins / Datapacks page, the Modpack section, the Modrinth browser and the update list.
 import { get, post, api, h, emptyState, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
 import { ic, raw } from '../icons.js';
+import { modrinthGlyph } from '../software.js';
 
 export const key = (page) => (page === 'datapacks' ? 'datapacks' : 'content');
 
@@ -23,7 +24,7 @@ export async function mount(ctx) {
 
   if (!kind) {
     el.append(h('div', { class: 'sec-title' }, h('h2', {}, 'Mods')),
-      h('section', { class: 'card' }, emptyState('mods', 'Vanilla servers don\'t run mods', 'Switch to Fabric, NeoForge or Forge for mods, or Paper for plugins.', h('a', { class: 'btn primary', href: `#/s/${id}/jar` }, 'Change server software'))));
+      h('section', { class: 'card' }, emptyState('mods', 'Vanilla servers don\'t run mods', null, h('a', { class: 'btn primary', href: `#/s/${id}/jar` }, 'Change server software'))));
     return { el };
   }
 
@@ -71,7 +72,7 @@ export async function mount(ctx) {
     }, `${it.title} on`);
     const more = h('button', { type: 'button', class: 'icon-btn', style: { width: '32px', height: '32px' }, 'aria-label': 'More', html: ic('dots') });
     const r = h('div', { class: 'mrow' + (it.enabled ? '' : ' off') },
-      h('div', { class: 'who' }, projIcon(it.icon, it.title), h('div', { class: 'col', style: { minWidth: 0 } }, h('span', { class: 't' }, it.title, it.client || it.serverSide === 'unsupported' ? h('span', { class: 'tag err', style: { marginLeft: '8px' }, 'data-tip': 'Doesn\'t run on servers' }, 'Client only') : null), h('span', { class: 's' }, it.mr ? 'Modrinth' : 'Own file'))),
+      h('div', { class: 'who' }, projIcon(it.icon, it.title), h('div', { class: 'col', style: { minWidth: 0 } }, h('span', { class: 't' }, it.title, it.client || it.serverSide === 'unsupported' ? h('span', { class: 'tag err', style: { marginLeft: '8px' } }, 'Client only') : null), h('span', { class: 's row', style: { gap: '5px' } }, it.mr ? [modrinthGlyph(14), 'Modrinth'] : 'Local file'))),
       h('div', { class: 'col', style: { minWidth: 0 } }, h('span', { class: 't', style: { fontWeight: 600 } }, it.version || '—'), h('span', { class: 's' }, it.file)),
       h('div', { class: 'acts' },
         up ? h('button', { type: 'button', class: 'tag update', style: { border: 0 }, 'data-tip': `Update to ${up.to}`, onclick: () => runUpdates([up]) }, 'Update') : null,
@@ -118,7 +119,7 @@ export async function mount(ctx) {
 
   // ---------- updates ----------
   function openUpdates() {
-    if (!ups.length) return toast('Everything is up to date.', { kind: 'ok' });
+    if (!ups.length) return toast('Up to date.', { kind: 'ok' });
     const chosen = new Set(ups.map((u) => u.file));
     const backup = { on: true };
     const rows = ups.map((u) => {
@@ -160,7 +161,7 @@ export async function mount(ctx) {
     const ver = h('input', { class: 'in', value: p.version || '1.0.0', 'aria-label': 'Pack version', style: { width: '160px' } });
     const saveMeta = async () => { try { await api('PATCH', `/api/servers/${id}/pack`, { name: name.value.trim(), version: ver.value.trim() }); } catch (e) { fail(e); } };
     name.addEventListener('change', saveMeta); ver.addEventListener('change', saveMeta);
-    const source = p.source === 'modrinth' ? h('a', { href: `https://modrinth.com/modpack/${p.slug || p.projectId}`, target: '_blank', rel: 'noopener' }, 'Modrinth') : p.source === 'file' ? 'Imported .mrpack' : 'Your own pack';
+    const source = p.source === 'modrinth' ? h('a', { class: 'row', style: { gap: '5px' }, href: `https://modrinth.com/modpack/${p.slug || p.projectId}`, target: '_blank', rel: 'noopener' }, modrinthGlyph(16), 'Modrinth') : p.source === 'file' ? 'Imported .mrpack' : 'Your own pack';
     packBox.replaceChildren(
       h('div', { class: 'sec-title', id: 'modpack' }, h('h2', {}, 'Modpack')),
       h('section', { class: 'card col', style: { gap: '16px' } },
@@ -174,7 +175,7 @@ export async function mount(ctx) {
   function packUpdates(newer) {
     const m = modal({
       title: 'Update modpack',
-      body: h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'muted' }, 'A backup is made first. Mods you added yourself stay.'),
+      body: h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'muted' }, 'Backs up first.'),
         newer.map((v, i) => {
           const log = h('pre', { class: i ? 'hidden' : '', style: { margin: 0, background: 'var(--console)', borderRadius: '8px', padding: '8px 10px', whiteSpace: 'pre-wrap', font: '12px/1.6 var(--mono)', color: 'var(--text2)', maxHeight: '220px', overflow: 'auto' } }, v.changelog || 'No changelog.');
           return h('div', { class: 'col', style: { gap: '6px', padding: '10px', background: 'var(--inset)', borderRadius: '12px' } },
@@ -199,7 +200,7 @@ export async function mount(ctx) {
       h('button', { type: 'button', class: 'btn quiet', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile(kind === 'datapacks' ? '.zip,.jar' : '.jar', true); if (f?.length) uploadFiles(f); } }),
       h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))),
     h('div', { class: 'toolbar' }, searchBox, filterBtn),
-    d.status === 'online' ? h('div', { class: 'muted', style: { fontSize: '13px' } }, 'Changes apply after a restart.') : null,
+    d.status === 'online' ? h('div', { class: 'muted', style: { fontSize: '13px' } }, 'Restart to apply.') : null,
     listBox, packBox);
 
   // Drag files anywhere on the page to add them.

@@ -22,8 +22,13 @@ export const GRASS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3
 <polygon points="20,22 22,21 22,22 20,23" fill="#553522"/><polygon points="25,18 27,17 27,18 25,19" fill="#7d5137"/><polygon points="23,25 25,24 25,25 23,26" fill="#553522"/>
 </svg>`;
 
+// Picture logos, used as they are.
+const PICTURE = { forge: 'img/forge.png', neoforge: 'img/neoforge.png' };
+export const MODRINTH_IMG = 'img/modrinth.png';
+
 /** Data URL for a software logo in its brand color (or a given color). */
 export function logoUrl(type, color) {
+  if (PICTURE[type]) return PICTURE[type];
   let svg = type === 'vanilla' ? GRASS_SVG : LOADER_SVG[type];
   if (!svg) return null;
   if (type !== 'vanilla') {
@@ -41,6 +46,15 @@ export function softwareTile(type, size = 40) {
   el.className = 'soft-tile';
   el.style.width = el.style.height = size + 'px';
   el.style.borderRadius = Math.round(size * 0.28) + 'px';
+  if (PICTURE[type]) {
+    const img = document.createElement('img');
+    img.src = PICTURE[type]; img.alt = '';
+    img.style.width = img.style.height = size + 'px';
+    img.style.borderRadius = el.style.borderRadius;
+    if (type === 'neoforge') img.style.imageRendering = 'pixelated';
+    el.append(img);
+    return el;
+  }
   el.style.background = `color-mix(in srgb, ${s.color} 16%, #19133d)`;
   el.style.boxShadow = `inset 0 0 0 1px color-mix(in srgb, ${s.color} 28%, transparent)`;
   const img = document.createElement('img');
@@ -57,6 +71,16 @@ export function softwareGlyph(type, size = 15) {
   img.src = logoUrl(type);
   img.alt = '';
   img.className = 'soft-glyph';
+  img.style.width = img.style.height = size + 'px';
+  if (PICTURE[type]) img.style.borderRadius = Math.max(2, Math.round(size * 0.22)) + 'px';
+  if (type === 'neoforge') img.style.imageRendering = 'pixelated';
+  return img;
+}
+
+/** The Modrinth mark (Serin's own alien, not Modrinth's logo). */
+export function modrinthGlyph(size = 16) {
+  const img = document.createElement('img');
+  img.src = MODRINTH_IMG; img.alt = ''; img.className = 'soft-glyph';
   img.style.width = img.style.height = size + 'px';
   return img;
 }

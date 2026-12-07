@@ -202,7 +202,7 @@ async function install(dir, { type, mc, loader }, log = () => {}, onProgress) {
       log(`Downloading ${TYPES[type].label} ${loader} installer`);
       await download(url, installerJar, { onProgress });
       const java = await ensureJava(javaMajor, log);
-      log(`Installing ${TYPES[type].label} ${loader}. This takes a minute.`);
+      log(`Installing ${TYPES[type].label} ${loader}`);
       await runJava(java, ['-jar', installerJar, '--installServer'], dir, (l) => { if (/^(Downloading|Extracting|Processor|Successfully|Considering)/.test(l)) log(l); });
       await fsp.rm(installerJar, { force: true });
       await fsp.rm(installerJar + '.log', { force: true });

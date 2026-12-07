@@ -19,7 +19,7 @@ export async function mount(ctx) {
 
   // ---------- header ----------
   const iconBtn = h('button', { type: 'button', class: 'big-icon', 'data-tip': 'Change icon', 'aria-label': 'Change icon', onclick: changeIcon });
-  const title = h('h1', { 'data-tip': 'Double-click to rename' });
+  const title = h('h1', {});
   title.addEventListener('dblclick', renameInline);
   const chip = h('span', { class: 'chip' });
   const meta = h('div', { class: 'meta' });
@@ -348,12 +348,12 @@ export async function mount(ctx) {
         r('Difficulty', sel('difficulty', [['peaceful', 'Peaceful'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], 'easy')),
         r('Hardcore', sw('hardcore', 'false')),
         r('Max players', num('max-players', 20, 1, 1000)),
-        r('Allow flight', sw('allow-flight', 'false'), 'Stops kicks for flying mods'),
-        r('View distance', num('view-distance', 10, 2, 32), 'Chunks sent to players'),
+        r('Allow flight', sw('allow-flight', 'false')),
+        r('View distance', num('view-distance', 10, 2, 32)),
         r('Spawn monsters', sw('spawn-monsters', 'true')),
-        r('Simulation distance', num('simulation-distance', 10, 2, 32), 'Chunks that keep running'),
+        r('Simulation distance', num('simulation-distance', 10, 2, 32)),
         r('Command blocks', sw('enable-command-block', 'false')),
-        r('Spawn protection', num('spawn-protection', 16, 0, 1000), 'Blocks around spawn'),
+        r('Spawn protection', num('spawn-protection', 16, 0, 1000)),
         r('Online mode', sw('online-mode', 'true'), 'Requires real Minecraft accounts'),
         r('Seed', txt('level-seed', ''), 'New worlds only'),
         r('World name', txt('level-name', 'world'))));
@@ -382,16 +382,16 @@ export async function mount(ctx) {
       parts.push(h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'Java'),
         h('div', { class: 'col', style: { gap: '12px' } },
           h('div', { class: 'field' }, h('label', {}, 'Java flags'), jvm),
-          h('div', { class: 'field' }, h('label', {}, 'Java path'), jp, h('div', { class: 'hint' }, `Empty uses Java ${d.javaMajor}, downloaded automatically.`)))));
+          h('div', { class: 'field' }, h('label', {}, 'Java path'), jp, h('div', { class: 'hint' }, `Empty uses Java ${d.javaMajor}.`)))));
       parts.push(h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'server.properties'),
         h('div', { class: 'kv' }, all.map((k) => r(k, txt(k, ''))))));
       const del = h('button', { type: 'button', class: 'btn danger', html: ic('trash') + 'Delete server', onclick: async () => {
         if (d.status !== 'offline' && d.status !== 'crashed') return toast('Stop the server first.', { kind: 'err' });
-        if (await confirmBig({ title: `Delete ${d.name}?`, body: 'Deletes the server folder, world included. Backups stay.', confirm: 'Delete server', typeToConfirm: d.name })) {
+        if (await confirmBig({ title: `Delete ${d.name}?`, body: 'Deletes the server and its world.', confirm: 'Delete server', typeToConfirm: d.name })) {
           try { await api('DELETE', `/api/servers/${id}`); await refreshState(); go('#/'); } catch (e) { fail(e); }
         }
       } });
-      parts.push(h('section', { class: 'card danger-zone row between wrap' }, h('div', { class: 'col' }, h('b', { class: 'txt' }, 'Delete server'), h('span', { class: 'muted' }, 'Backups are kept.')), del));
+      parts.push(h('section', { class: 'card danger-zone row between wrap' }, h('b', { class: 'txt' }, 'Delete server'), del));
     }
     cfgEl.replaceChildren(...parts);
   }

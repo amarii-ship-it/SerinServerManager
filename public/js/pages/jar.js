@@ -4,7 +4,7 @@ import { softwareTile, GRASS_SVG } from '../software.js';
 import { ic } from '../icons.js';
 
 export const key = 'jar';
-const HINTS = { vanilla: 'No mods', paper: 'Plugins, faster', purpur: 'Plugins, more options', fabric: 'Mods', forge: 'Mods', neoforge: 'Mods' };
+const HINTS = { vanilla: 'No mods', paper: 'Plugins', purpur: 'Plugins', fabric: 'Mods', forge: 'Mods', neoforge: 'Mods' };
 
 export async function mount(ctx) {
   const { id, refreshState } = ctx;

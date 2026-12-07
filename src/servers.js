@@ -154,7 +154,7 @@ function handleLine(id, raw) {
   } else if (/OutOfMemoryError/.test(text)) {
     addIssue(id, { key: 'oom', severity: 'error', area: 'console', title: 'Out of memory', detail: 'Java ran out of memory.', lines: [text], actions: [{ label: 'Raise memory', action: 'raise-memory' }] });
   } else if (/Mod loading has failed|Missing or unsupported mandatory dependencies|ModLoadingException|Incompatible mods found/.test(text)) {
-    addIssue(id, { key: 'modload', severity: 'error', area: 'mods', title: 'Mods failed to load', detail: 'See the console for the mods involved.', lines: [text], actions: [{ label: 'Show in console', action: 'show-console' }] });
+    addIssue(id, { key: 'modload', severity: 'error', area: 'mods', title: 'Mods failed to load', detail: '', lines: [text], actions: [{ label: 'Show in console', action: 'show-console' }] });
   } else if (/You need to agree to the EULA/.test(text)) {
     addIssue(id, { key: 'eula', severity: 'error', area: 'console', title: 'Minecraft EULA not accepted', detail: 'Required to run a server.', actions: [{ label: 'Accept EULA', action: 'accept-eula' }] });
   } else if (/FAILED TO BIND TO PORT/i.test(text)) {

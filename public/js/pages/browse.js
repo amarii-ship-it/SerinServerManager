@@ -2,7 +2,7 @@
 import { store, get, post, h, emptyState, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
-import { softwareGlyph } from '../software.js';
+import { softwareGlyph, modrinthGlyph, logoUrl } from '../software.js';
 
 export const key = (page) => 'browse';
 
@@ -39,8 +39,8 @@ export async function mount(ctx) {
     ? h('div', { class: 'bhead' },
       h('button', { type: 'button', class: 'back', 'aria-label': 'Back', html: `<svg viewBox="0 0 24 24">${raw.left}</svg>`, onclick: () => go(`#/s/${id}/${st.tab === 'datapacks' ? 'datapacks' : 'mods'}`) }),
       serverIcon(server, 56),
-      h('div', { class: 'col' }, h('h1', {}, server.name), h('div', { class: 'sub' }, h('span', {}, 'Installing content'), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, `Minecraft ${server.mc}`), h('span', { style: { color: '#4b437f' } }, '•'), h('span', { class: 'row', style: { gap: '6px' } }, softwareGlyph(server.type, 16), server.typeLabel))))
-    : h('div', { class: 'bhead' }, h('h1', {}, 'Browse'));
+      h('div', { class: 'col' }, h('h1', {}, server.name), h('div', { class: 'sub' }, h('span', { class: 'row', style: { gap: '6px' } }, modrinthGlyph(16), 'Installing content'), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, `Minecraft ${server.mc}`), h('span', { style: { color: '#4b437f' } }, '•'), h('span', { class: 'row', style: { gap: '6px' } }, softwareGlyph(server.type, 16), server.typeLabel))))
+    : h('div', { class: 'bhead' }, h('h1', {}, 'Browse'), h('span', { class: 'row', style: { gap: '6px', color: 'var(--dim)', fontWeight: 600 } }, modrinthGlyph(22), 'Modrinth'));
   const pills = h('div', { class: 'pills', role: 'tablist' });
   const searchIn = h('input', { type: 'text', 'aria-label': 'Search' });
   const searchBox = h('div', { class: 'search', style: { height: '48px', borderRadius: '14px', flex: 'none' }, html: ic('search') });
@@ -85,7 +85,7 @@ export async function mount(ctx) {
   }
   const item = (on, label, iconEl, click) => h('button', { type: 'button', class: 'fitem' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: click }, iconEl, h('span', {}, label), h('span', { html: `<svg class="ck" viewBox="0 0 24 24">${raw.check}</svg>` }));
   const lockedBox = (chips, what, unlock) => h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'row wrap', style: { gap: '6px' } }, chips.map((c) => h('span', { class: 'lockchip' }, c))),
-    h('div', { class: 'locked' }, h('b', {}, `${what} is set by the server`), h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Unlocking can show content that won\'t run on it.'),
+    h('div', { class: 'locked' }, h('b', {}, `${what} is set by the server`), h('span', { class: 'muted', style: { fontSize: '13px' } }, 'May show incompatible content.'),
       h('button', { type: 'button', class: 'btn small', style: { alignSelf: 'flex-start' }, html: ic('unlock') + 'Unlock filter', onclick: unlock })));
   const relock = (fn) => (server ? h('button', { type: 'button', class: 'btn small ghost', style: { alignSelf: 'flex-start', marginTop: '4px' }, html: ic('lock') + 'Match the server', onclick: fn }) : null);
 
@@ -108,7 +108,7 @@ export async function mount(ctx) {
       if (server && st.lockLoader) parts.push(section('loader', 'Loader', lockedBox([server.typeLabel], 'Loader', () => { st.lockLoader = false; st.loaders = new Set(LOADERS[server.type].slice(0, 1)); renderFilters(); search(); })));
       else {
         const icons = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
-        parts.push(section('loader', 'Loader', [...LOADER_CHOICES[st.tab].map((l) => item(st.loaders.has(l), NICE(l), svgImg(icons[l], LOADER_COLOR[l]), () => { st.loaders.has(l) ? st.loaders.delete(l) : st.loaders.add(l); st.page = 1; renderFilters(); search(); })), relock(() => { st.lockLoader = true; st.loaders.clear(); renderFilters(); search(); })]));
+        parts.push(section('loader', 'Loader', [...LOADER_CHOICES[st.tab].map((l) => item(st.loaders.has(l), NICE(l), l === 'forge' || l === 'neoforge' ? h('img', { alt: '', src: logoUrl(l), style: { borderRadius: '3px', imageRendering: l === 'neoforge' ? 'pixelated' : 'auto', opacity: 1 } }) : svgImg(icons[l], LOADER_COLOR[l]), () => { st.loaders.has(l) ? st.loaders.delete(l) : st.loaders.add(l); st.page = 1; renderFilters(); search(); })), relock(() => { st.lockLoader = true; st.loaders.clear(); renderFilters(); search(); })]));
       }
     }
     // Category
@@ -209,7 +209,7 @@ export async function mount(ctx) {
     const shown = (hit.categories || []).slice(0, 5);
     for (const c of shown) {
       const loader = LOADER_COLOR[c];
-      list.push(h('span', { class: 'ctag', style: loader ? { color: loader } : null }, svgImg(loader ? lic[c] : cats[c], loader || '#a9a3d6'), NICE(c)));
+      list.push(h('span', { class: 'ctag', style: loader ? { color: loader } : null }, c === 'forge' || c === 'neoforge' ? h('img', { alt: '', src: logoUrl(c), style: { borderRadius: '3px', imageRendering: c === 'neoforge' ? 'pixelated' : 'auto' } }) : svgImg(loader ? lic[c] : cats[c], loader || '#a9a3d6'), NICE(c)));
     }
     if ((hit.categories || []).length > 5) list.push(h('span', { class: 'ctag' }, `+${hit.categories.length - 5}`));
     return list;

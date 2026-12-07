@@ -58,7 +58,7 @@ function ensureJava(major, log = () => {}, onProgress) {
         if (pkg?.link) { url = pkg; break; }
       } catch { /* try next */ }
     }
-    if (!url) throw new Error(`Java ${major} isn't available for this computer (${os} ${arch}).`);
+    if (!url) throw new Error(`Java ${major} isn't available for this computer.`);
     log(`Downloading Java ${major}`);
     await download(url.link, archive, { sha256: url.checksum, onProgress });
     const tmpDir = dir + '.tmp';

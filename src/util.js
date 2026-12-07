@@ -27,7 +27,7 @@ async function request(url, opts = {}) {
   try {
     res = await fetch(url, { redirect: 'follow', ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
   } catch (e) {
-    throw new Error(`Could not reach ${new URL(url).host}. Check your internet connection. (${e.cause?.code || e.message})`);
+    throw new Error(`Can't reach ${new URL(url).host}. Check your internet connection.`);
   }
   if (!res.ok) {
     let body = '';
@@ -71,7 +71,7 @@ async function download(url, dest, { sha1, sha256, sha512, onProgress } = {}) {
   for (const [name, [h, expected]] of Object.entries(hashes)) {
     if (h.digest('hex') !== String(expected).toLowerCase()) {
       await fsp.rm(tmp, { force: true });
-      throw new Error(`Download of ${path.basename(dest)} was corrupted (${name} mismatch). Try again.`);
+      throw new Error(`Download of ${path.basename(dest)} was corrupted. Try again.`);
     }
   }
   await fsp.rename(tmp, dest);

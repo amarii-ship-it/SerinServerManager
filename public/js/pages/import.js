@@ -1,7 +1,7 @@
 // Import a server: from a host's .zip, a folder on this PC, a Modrinth modpack or a .mrpack file.
 import { get, post, h, switchEl, fail, trackTask, upload, pickFile, plural, TYPE_LABEL } from '../core.js';
 import { ic } from '../icons.js';
-import { softwareGlyph } from '../software.js';
+import { softwareGlyph, MODRINTH_IMG } from '../software.js';
 import { memoryField, eulaField } from './create.js';
 
 export const key = 'import';
@@ -11,8 +11,9 @@ export async function mount(ctx) {
   let mode = 'zip';
   const body = h('div', { class: 'col', style: { gap: '16px' } });
   const tabs = h('div', { class: 'types', style: { gridTemplateColumns: 'repeat(4,minmax(0,1fr))' } });
-  const MODES = [['zip', 'From a host', 'Server files as a .zip', 'zip'], ['folder', 'Folder on this PC', 'An existing server folder', 'folder'], ['modrinth', 'Modrinth modpack', 'Search and install', 'compass'], ['mrpack', '.mrpack file', 'A modpack file', 'cube']];
-  function renderTabs() { tabs.replaceChildren(...MODES.map(([k, t, s, i]) => h('button', { type: 'button', class: 'type' + (mode === k ? ' on' : ''), onclick: () => { mode = k; renderTabs(); renderBody(); } }, h('span', { class: 'em-ic', style: { margin: 0, width: '40px', height: '40px', flex: '0 0 auto' }, html: ic(i) }), h('span', { class: 'tx' }, h('b', {}, t), h('span', {}, s))))); }
+  const MODES = [['zip', 'From a host', 'zip'], ['folder', 'Folder on this PC', 'folder'], ['modrinth', 'Modrinth modpack', null], ['mrpack', '.mrpack file', 'cube']];
+  const tabIcon = (i) => (i ? h('span', { class: 'em-ic', style: { margin: 0, width: '40px', height: '40px', flex: '0 0 auto' }, html: ic(i) }) : h('span', { class: 'em-ic', style: { margin: 0, width: '40px', height: '40px', flex: '0 0 auto' } }, h('img', { src: MODRINTH_IMG, alt: '', style: { width: '30px', height: '30px' } })));
+  function renderTabs() { tabs.replaceChildren(...MODES.map(([k, t, i]) => h('button', { type: 'button', class: 'type' + (mode === k ? ' on' : ''), onclick: () => { mode = k; renderTabs(); renderBody(); } }, tabIcon(i), h('span', { class: 'tx' }, h('b', {}, t))))); }
 
   const done = async (r, name) => { await refreshState(); go(`#/s/${r.id}/console`); };
 
@@ -57,11 +58,11 @@ export async function mount(ctx) {
           h('div', { class: 'check' }, okCheck(!!found.type), h('span', { class: 'k' }, 'Software'), glyphBox, typeSel),
           h('div', { class: 'check' }, okCheck(!!found.mc), h('span', { class: 'k' }, 'Minecraft'), verSel),
           loaderRow,
-          h('div', { class: 'check' }, okCheck(!!found.world), h('span', { class: 'k' }, 'World'), h('span', { class: 'v' }, found.world || 'None. A new one is made.')),
+          h('div', { class: 'check' }, okCheck(!!found.world), h('span', { class: 'k' }, 'World'), h('span', { class: 'v' }, found.world || 'None')),
           found.mods ? h('div', { class: 'check' }, okCheck(true), h('span', { class: 'k' }, 'Mods'), h('span', { class: 'v' }, String(found.mods))) : null,
           found.plugins ? h('div', { class: 'check' }, okCheck(true), h('span', { class: 'k' }, 'Plugins'), h('span', { class: 'v' }, String(found.plugins))) : null,
           found.datapacks ? h('div', { class: 'check' }, okCheck(true), h('span', { class: 'k' }, 'Datapacks'), h('span', { class: 'v' }, String(found.datapacks))) : null),
-        h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Java and launch files are set up for this PC. Client-only mods are turned off.')),
+),
       h('section', { class: 'card col', style: { gap: '16px' } }, h('div', { class: 'field' }, h('label', {}, 'Name'), nameIn), memoryField(found.mods > 150 ? 8 : found.mods ? 6 : 4, (mb) => { memoryMb = mb; }), eulaField((on) => { eula = on; ready(); })),
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, go2));
     loadVers();
@@ -79,7 +80,7 @@ export async function mount(ctx) {
     const p = progressCard(`Uploading ${file.name}`);
     try {
       const { uploadId } = await upload(`/api/uploads?name=${encodeURIComponent(file.name)}`, file, p.set);
-      p.label.textContent = 'Looking inside'; p.indet();
+      p.label.textContent = 'Reading files'; p.indet();
       const found = await post('/api/import/inspect', { uploadId });
       if (found.modpack) return mrpackReview(found, uploadId);
       review(found, { uploadId }, file.name.replace(/\.(zip|mrpack)$/i, '').replace(/[-_]+/g, ' ').trim());
@@ -102,13 +103,13 @@ export async function mount(ctx) {
 
   function zipStart() {
     const zone = h('div', { class: 'dropzone', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.zip')) },
-      h('div', { html: ic('upload'), style: { display: 'grid', placeItems: 'center', marginBottom: '8px' } }), h('b', { class: 'txt' }, 'Drop your server .zip here'), h('div', {}, 'or click to choose it'));
+      h('div', { html: ic('upload'), style: { display: 'grid', placeItems: 'center', marginBottom: '8px' } }), h('b', { class: 'txt' }, 'Drop your server .zip here'));
     zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('over'));
     zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); takeZip(e.dataTransfer.files[0]); });
     body.replaceChildren(
       h('section', { class: 'card col', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Get your files from the host'),
-        h('ol', { class: 'steps-list' }, h('li', {}, 'Stop the server on your host.'), h('li', {}, 'Download everything as a .zip. Hosts put this under Backups or the File Manager.'), h('li', {}, 'Drop the .zip below.'))),
+        h('ol', { class: 'steps-list' }, h('li', {}, 'Stop the server on your host.'), h('li', {}, 'Download all server files as a .zip.'))),
       zone);
   }
 
@@ -118,12 +119,12 @@ export async function mount(ctx) {
     const inspect = async () => {
       const folder = input.value.trim();
       if (!folder) return;
-      const p = progressCard('Looking inside'); p.indet();
+      const p = progressCard('Reading files'); p.indet();
       try { review(await post('/api/import/inspect', { folder }), { folder }, folder.split(/[\\/]/).filter(Boolean).pop() || 'Server'); } catch (e) { fail(e); folderStart(); }
     };
     body.replaceChildren(h('section', { class: 'card col', style: { gap: '12px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Server folder'),
       h('div', { class: 'row', style: { gap: '8px' } }, input, pick, h('button', { type: 'button', class: 'btn primary', onclick: inspect }, 'Next')),
-      h('span', { class: 'muted', style: { fontSize: '13px' } }, 'The folder is copied. The original stays untouched.')));
+));
   }
 
   function modrinthStart() {
@@ -163,7 +164,7 @@ export async function mount(ctx) {
   }
 
   function mrpackStart() {
-    const zone = h('div', { class: 'dropzone', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.mrpack')) }, h('b', { class: 'txt' }, 'Drop a .mrpack file here'), h('div', {}, 'or click to choose it'));
+    const zone = h('div', { class: 'dropzone', style: { cursor: 'pointer' }, onclick: async () => takeZip(await pickFile('.mrpack')) }, h('b', { class: 'txt' }, 'Drop a .mrpack file here'));
     zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('over'));
     zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); takeZip(e.dataTransfer.files[0]); });

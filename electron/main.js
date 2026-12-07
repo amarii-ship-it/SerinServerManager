@@ -33,7 +33,7 @@ async function createWindow() {
     e.preventDefault();
     const { response } = await dialog.showMessageBox(win, {
       type: 'question', buttons: ['Stop and quit', 'Cancel'], defaultId: 0, cancelId: 1,
-      title: 'Serin Manager', message: `${running} server${running === 1 ? ' is' : 's are'} running.`, detail: 'They stop safely before the app closes.',
+      title: 'Serin Manager', message: `${running} server${running === 1 ? ' is' : 's are'} running.`,
     });
     if (response !== 0) return;
     quitting = true;
