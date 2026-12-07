@@ -1,5 +1,5 @@
 // Backups: create, restore, download, delete, schedule.
-import { get, post, api, h, emptyState, switchEl, bytes, when, toast, fail, trackTask, twoClick } from '../core.js';
+import { get, post, api, h, emptyState, switchEl, bytes, when, toast, fail, trackTask, twoClick, makeTestCopy } from '../core.js';
 import { ic } from '../icons.js';
 
 export const key = 'backups';
@@ -29,6 +29,7 @@ export async function mount(ctx) {
   el.append(
     h('div', { class: 'sec-title' }, h('h2', {}, 'Backups'), h('div', { class: 'row', style: { gap: '8px' } },
       h('button', { type: 'button', class: 'btn quiet', html: ic('folder') + 'Open folder', onclick: () => post(`/api/servers/${id}/backups/open`).catch(fail) }),
+      h('button', { type: 'button', class: 'btn quiet', html: ic('copy') + 'Test copy', 'data-tip': 'A copy to try changes on', onclick: () => makeTestCopy(id, ctx.go, ctx.refreshState) }),
       h('button', { type: 'button', class: 'btn primary', html: ic('backup') + 'Create backup', onclick: async () => { try { trackTask(await post(`/api/servers/${id}/backups`), { doneText: 'Backup created', onDone: load }); } catch (e) { fail(e); } } }))),
     h('section', { class: 'card row between wrap', style: { gap: '12px' } },
       h('div', { class: 'row', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Automatic backups'), h('a', { class: 'btn small', href: `#/s/${id}/schedule`, html: ic('clock') + 'Schedule' })),

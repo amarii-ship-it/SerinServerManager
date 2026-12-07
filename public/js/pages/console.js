@@ -1,5 +1,5 @@
 // Console page: header, live console, problems, players, performance, then Config below it.
-import { store, forceStop, get, post, api, h, icon, unsavedNotice, setLeaveGuard, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
+import { store, forceStop, makeTestCopy, get, post, api, h, icon, unsavedNotice, setLeaveGuard, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { softwareTile, softwareGlyph } from '../software.js';
 import { startServer } from '../startcheck.js';
@@ -34,6 +34,7 @@ export async function mount(ctx) {
       h('div', { class: 'power' }, bStart, bRestart, bStop),
       h('div', { class: 'mini' },
         h('button', { type: 'button', class: 'btn small quiet', style: { width: '30px', padding: 0 }, 'data-tip': 'Open folder', 'aria-label': 'Open folder', html: ic('folder'), onclick: () => post(`/api/servers/${id}/open`, { path: '' }).catch(fail) }),
+        h('button', { type: 'button', class: 'btn small quiet', html: ic('copy') + 'Test copy', 'data-tip': 'A copy to try changes on', onclick: () => makeTestCopy(id, go, refreshState) }),
         h('button', { type: 'button', class: 'btn small quiet', html: ic('backup') + 'Create backup', onclick: async () => { try { trackTask(await post(`/api/servers/${id}/backups`), { doneText: 'Backup created' }); } catch (e) { fail(e); } } }),
         addrBtn)));
 
@@ -468,7 +469,26 @@ export async function mount(ctx) {
   const configHead = h('div', { class: 'sec-title', id: 'config' }, h('h2', {}, 'Config'), h('div', { class: 'row', style: { gap: '12px' } }, h('label', { class: 'row', style: { fontWeight: 600 } }, 'Advanced', advSwitch), saveBtn));
 
   // ---------- assemble ----------
+  // On a test copy: a bar to copy the setup back to the real server, or throw the copy away.
+  const testBar = d.testOf ? (() => {
+    const real = store.servers.find((x) => x.id === d.testOf);
+    const realName = real?.name || 'the original';
+    return h('section', { class: 'card row between wrap', style: { gap: '10px', borderColor: 'var(--accent)' } },
+      h('span', { class: 'txt', style: { fontWeight: 700 } }, `Test copy of ${realName}`),
+      h('div', { class: 'row', style: { gap: '8px' } },
+        real ? h('button', { type: 'button', class: 'btn primary', html: ic('upload') + `Copy back to ${realName}`, onclick: async () => {
+          if (!(await confirmBig({ title: `Copy this setup to ${realName}?`, body: `Mods, configs and server software go to ${realName}. Its world and players stay as they are. ${realName} is backed up first.`, confirm: 'Copy back', danger: false }))) return;
+          try { trackTask(await post(`/api/servers/${id}/copy-back`), { doneText: `${realName} now has this setup` }); } catch (e) { fail(e); }
+        } }) : null,
+        h('button', { type: 'button', class: 'btn danger', html: ic('trash') + 'Delete copy', onclick: async () => {
+          if (!['offline', 'crashed'].includes(d.status)) return toast('Stop the server first.', { kind: 'err' });
+          if (!(await confirmBig({ title: 'Delete this test copy?', body: `${realName} isn't touched.`, confirm: 'Delete copy' }))) return;
+          try { await api('DELETE', `/api/servers/${id}`); await refreshState(); go(real ? `#/s/${real.id}/console` : '#/'); } catch (e) { fail(e); }
+        } })));
+  })() : null;
+
   const el = h('div', { class: 'page' },
+    testBar,
     h('div', { class: 'screen' }, hero, h('div', { class: 'cols' }, consoleBox, h('aside', { class: 'side-col' }, statusBox, tiles, wakeRow, awakeRow, playersCard)), perf),
     configHead, cfgEl, notice.el);
   renderHeader(); renderIssues(); renderTiles(); renderPlayers(); renderPerf(); renderConfig();

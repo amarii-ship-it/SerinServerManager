@@ -358,4 +358,57 @@ async function exportMrpack(id, { name, version } = {}, task) {
   return { file: out, name: path.basename(out), count: files.length, bundled: extra.length - 1 };
 }
 
-module.exports = { create, inspect, importServer, createFromModpack, updatePack, changeSoftware, exportMrpack, writeEula, DEFAULT_MEMORY, dedupeMods };
+/**
+ * Test copy: the whole server on its own ports, for trying mods or updates without touching the
+ * real one. A running server's world is flushed first, the same way backups do it.
+ */
+async function testCopy(id, task) {
+  const src = await servers.load(id);
+  const props = await servers.readProps(src);
+  const running = servers.isRunning(id) && servers.rt(id).status === 'online';
+  const newId = await servers.newId(`${src.name} test`);
+  const dir = path.join(DIRS.servers, newId);
+  if (running) { task?.log('Saving the world'); servers.command(id, 'save-off'); await servers.commandAndWait(id, 'save-all flush', /Saved the game|Saved the world|All dimensions are saved/i, 120000); }
+  try {
+    task?.log('Copying files');
+    await fsp.cp(src.dir, dir, { recursive: true, filter: (f) => !/[\\/](logs|crash-reports)$/.test(f) && !/session\.lock$/.test(f) && !/\.serin[\\/](mod-history|content-cache)\.json$/.test(f) });
+  } finally { if (running && servers.isRunning(id)) servers.command(id, 'save-on'); }
+  const port = await servers.nextFreePort(Number(props['server-port'] || 25565) + 1);
+  await updateProperties(path.join(dir, 'server.properties'), { 'server-port': String(port) });
+  const ports = require('./ports');
+  const copy = await servers.load(newId);
+  const vc = await ports.voiceChat(copy);
+  if (vc.configured) await updateProperties(path.join(copy.dir, vc.file), { port: String(await ports.freeVoicePort(newId)) });
+  // A test copy never wakes on join or runs the real server's schedules.
+  Object.assign(copy, { name: `${src.name} (test)`, testOf: id, wakeOnJoin: false, idleStopMinutes: 0, schedules: [], createdAt: Date.now(), banner: src.banner });
+  await servers.saveMeta(copy);
+  task?.log(`Test copy on port ${port}`);
+  return { id: newId, port };
+}
+
+/**
+ * Copy a test copy's setup back to the real server: mods, configs, server software. Never the world,
+ * player lists or server.properties. The real server is backed up first by the caller.
+ */
+const KEEP_ON_REAL = new Set(['server.properties', 'whitelist.json', 'ops.json', 'banned-players.json', 'banned-ips.json', 'usercache.json', 'logs', 'crash-reports', '.serin', 'eula.txt']);
+async function copyBack(testId, task) {
+  const test = await servers.load(testId);
+  if (!test.testOf) throw httpError(400, 'This server is not a test copy.');
+  const real = await servers.load(test.testOf).catch(() => { throw httpError(404, 'The original server no longer exists.'); });
+  if (servers.isRunning(testId) || servers.isRunning(real.id)) throw httpError(409, 'Stop both servers first.');
+  const level = (await servers.readProps(real))['level-name'] || 'world';
+  const tLevel = (await servers.readProps(test))['level-name'] || 'world';
+  const worlds = new Set([level, `${level}_nether`, `${level}_the_end`, tLevel, `${tLevel}_nether`, `${tLevel}_the_end`]);
+  for (const name of await fsp.readdir(test.dir)) {
+    if (KEEP_ON_REAL.has(name) || worlds.has(name)) continue;
+    task?.log(`Copying ${name}`);
+    await fsp.rm(path.join(real.dir, name), { recursive: true, force: true });
+    await fsp.cp(path.join(test.dir, name), path.join(real.dir, name), { recursive: true });
+  }
+  await fsp.copyFile(path.join(test.dir, '.serin', 'pack-files.json'), path.join(real.dir, '.serin', 'pack-files.json')).catch(() => {});
+  for (const k of ['type', 'mc', 'loader', 'launch', 'javaMajor', 'javaVersion', 'javaPath', 'jvmArgs', 'pack']) { if (k in test) real[k] = test[k]; else delete real[k]; }
+  await servers.saveMeta(real);
+  return { id: real.id };
+}
+
+module.exports = { create, inspect, importServer, createFromModpack, updatePack, changeSoftware, exportMrpack, writeEula, DEFAULT_MEMORY, dedupeMods, testCopy, copyBack };

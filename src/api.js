@@ -90,6 +90,16 @@ route('POST', '/api/servers', async ({ req }) => {
   return task(`Creating ${b.name}`, null, (t) => creator.create(b, t));
 });
 route('GET', '/api/servers/:id', ({ p }) => servers.details(p.id));
+route('POST', '/api/servers/:id/test-copy', ({ p }) => task('Making a test copy', p.id, (t) => creator.testCopy(p.id, t)));
+route('POST', '/api/servers/:id/copy-back', async ({ p }) => {
+  const test = await servers.load(p.id);
+  if (!test.testOf) throw httpError(400, 'This server is not a test copy.');
+  return task('Copying the test setup back', test.testOf, async (t) => {
+    t.log('Backing up the real server first');
+    await backups.create(test.testOf, { task: t, label: 'before-copy-back' });
+    return servers.withBusy(test.testOf, 'the copy back', () => creator.copyBack(p.id, t));
+  });
+});
 route('PATCH', '/api/servers/:id', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
@@ -357,10 +367,48 @@ route('POST', '/api/servers/:id/content/:kind/install', async ({ p, req }) => {
     const done = await modrinth.installWithDeps({ projectId: b.projectId, versionId: b.versionId }, dir, { ...ctx, installed: items.filter((i) => i.mr).map((i) => i.mr.projectId), log: (m) => t.log(m) });
     // Installing another version of something already there: drop the old file so both don't load.
     const main = done.find((d) => d.projectId === b.projectId);
-    if (main) for (const it of items) if (it.mr?.projectId === b.projectId && it.file.replace(/\.disabled$/, '') !== main.filename) await fsp.rm(path.join(dir, it.file), { force: true }).catch(() => {});
+    const changes = [];
+    if (main) for (const it of items) if (it.mr?.projectId === b.projectId && it.file.replace(/\.disabled$/, '') !== main.filename) {
+      const oldRel = path.relative(s.dir, path.join(dir, it.file)).split(path.sep).join('/');
+      const entry = await trash.put(s, oldRel).catch(() => null);
+      if (entry) changes.push({ title: b.title || it.title || it.file, from: it.file, to: main.filename, trash: entry });
+    }
+    await recordHistory(s, { kind, label: `Changed version of ${b.title || main?.filename}`, changes });
     return { installed: done.map((d) => d.filename) };
   });
 });
+// ---------- mod history: undo updates ----------
+const historyFile = (s) => path.join(s.dir, '.serin', 'mod-history.json');
+async function recordHistory(s, entry) {
+  if (!entry.changes.length) return;
+  const list = await readJson(historyFile(s), []);
+  list.unshift({ id: crypto.randomUUID(), at: Date.now(), ...entry });
+  await writeJson(historyFile(s), list.slice(0, 30));
+}
+route('GET', '/api/servers/:id/content/:kind/history', async ({ p }) => {
+  const s = await servers.load(p.id);
+  const inTrash = new Set((await trash.list(p.id)).map((x) => x.entry));
+  // Undo works while every old jar is still in the trash (kept 7 days).
+  return (await readJson(historyFile(s), [])).filter((e) => e.kind === kindOk(p.kind)).map((e) => ({ ...e, canUndo: !e.undone && e.changes.every((c) => inTrash.has(c.trash)) }));
+});
+route('POST', '/api/servers/:id/content/:kind/history/:hid/undo', async ({ p }) => {
+  const s = await servers.load(p.id);
+  const kind = kindOk(p.kind);
+  if (kind !== 'datapacks' && servers.isRunning(p.id)) throw httpError(409, `Stop the server to undo ${kind} changes.`);
+  const list = await readJson(historyFile(s), []);
+  const e = list.find((x) => x.id === p.hid && x.kind === kind);
+  if (!e || e.undone) throw httpError(404, 'Nothing to undo.');
+  const dir = await content.contentDir(s, kind);
+  for (const c of e.changes) {
+    const newRel = path.relative(s.dir, path.join(dir, c.to)).split(path.sep).join('/');
+    if (await exists(path.join(dir, c.to))) await trash.put(s, newRel);
+    await trash.restore(s, c.trash);
+  }
+  e.undone = true; e.undoneAt = Date.now();
+  await writeJson(historyFile(s), list);
+  return { ok: true, count: e.changes.length };
+});
+
 route('GET', '/api/servers/:id/content/:kind/updates', async ({ p }) => {
   const s = await servers.load(p.id);
   const kind = kindOk(p.kind);
@@ -376,6 +424,7 @@ route('POST', '/api/servers/:id/content/:kind/update', async ({ p, req }) => {
   return task(`Updating ${items.length} ${kind}`, p.id, async (t) => {
     const dir = await content.contentDir(s, kind);
     let n = 0;
+    const changes = [];
     for (const it of items) {
       const v = await modrinth.version(it.versionId);
       const f = modrinth.primaryFile(v);
@@ -384,10 +433,13 @@ route('POST', '/api/servers/:id/content/:kind/update', async ({ p, req }) => {
       const name = it.file.endsWith('.disabled') ? `${f.filename}.disabled` : f.filename;
       await require('./util').download(f.url, path.join(dir, name), { sha1: f.hashes.sha1 });
       if (name !== it.file) {
-        try { await fsp.rm(path.join(dir, it.file), { force: true }); } catch (e) { await fsp.rm(path.join(dir, name), { force: true }).catch(() => {}); throw e; }
+        // The old jar goes to the trash, so the update can be undone from History.
+        const oldRel = path.relative(s.dir, path.join(dir, it.file)).split(path.sep).join('/');
+        try { changes.push({ title: it.title || it.file, from: it.file, to: name, trash: await trash.put(s, oldRel), toVersion: v.version_number }); } catch (e) { await fsp.rm(path.join(dir, name), { force: true }).catch(() => {}); throw e; }
       }
       t.progress(++n, items.length);
     }
+    await recordHistory(s, { kind, label: `Updated ${changes.length} ${changes.length === 1 ? kind.replace(/s$/, '') : kind}`, changes });
     return { updated: n };
   });
 });

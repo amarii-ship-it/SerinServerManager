@@ -136,7 +136,7 @@ async function listInner(server, kind, { online = true } = {}) {
       c = { size: st.size, mtime: st.mtimeMs, sha1: await sha1File(full), meta, mr: undefined };
       cache.files[key] = c;
     }
-    items.push({ key, file, rel: path.relative(server.dir, full).split(path.sep).join('/'), enabled: !file.endsWith('.disabled'), size: st.size, sha1: c.sha1, ...c.meta, mr: c.mr });
+    items.push({ key, file, rel: path.relative(server.dir, full).split(path.sep).join('/'), enabled: !file.endsWith('.disabled'), size: st.size, added: st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs, sha1: c.sha1, ...c.meta, mr: c.mr });
   }
   // Ask Modrinth about anything not matched yet.
   const unknown = items.filter((i) => i.mr === undefined).map((i) => i.sha1);

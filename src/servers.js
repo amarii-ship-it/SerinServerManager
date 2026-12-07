@@ -143,7 +143,7 @@ async function details(id) {
   const s = await summary(server);
   return {
     ...s, address: `${lanAddress()}:${s.port}`, javaMajor: server.javaMajor, javaVersion: server.javaVersion || null, javaPath: server.javaPath || '', jvmArgs: server.jvmArgs || '',
-    autoRestart: !!server.autoRestart, wakeOnJoin: wakeOn(server), idleStopMinutes: idleMinutes(server), asleep: require('./sleep').asleep(server.id), wakeError: wakeOn(server) ? require('./sleep').wakeError(server.id) : null, banner: server.banner || 'random', backupEveryHours: server.backupEveryHours || 0, backupKeep: server.backupKeep || 10,
+    testOf: server.testOf || null, autoRestart: !!server.autoRestart, wakeOnJoin: wakeOn(server), idleStopMinutes: idleMinutes(server), asleep: require('./sleep').asleep(server.id), wakeError: wakeOn(server) ? require('./sleep').wakeError(server.id) : null, banner: server.banner || 'random', backupEveryHours: server.backupEveryHours || 0, backupKeep: server.backupKeep || 10,
     logs: r.logs.slice(-800), players: playersList(r), samples: r.samples, tps: r.tps, issues: r.issues, dir: server.dir,
   };
 }

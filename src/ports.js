@@ -96,15 +96,7 @@ async function setupVoiceChat(id, task) {
   // Pick a port: keep a configured one, else 24454 or the next one no other server uses.
   const vc = await voiceChat(server);
   if (vc.configured) return list(id);
-  const used = new Set();
-  for (const other of await servers.listIds()) {
-    if (other === id) continue;
-    const s = await servers.load(other).catch(() => null);
-    const v = s && (await voiceChat(s));
-    if (v?.configured) used.add(v.port);
-  }
-  let port = 24454;
-  while (used.has(port)) port++;
+  const port = await freeVoicePort(id);
   const file = path.join(server.dir, kind === 'plugins' ? VC_FILES[1] : VC_FILES[0]);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   if (await exists(file)) await updateProperties(file, { port: String(port) });
@@ -113,4 +105,18 @@ async function setupVoiceChat(id, task) {
   return list(id);
 }
 
-module.exports = { list, saveCustom, setVoiceChat, setupVoiceChat };
+/** 24454, or the next UDP port no other server's voice chat uses. */
+async function freeVoicePort(exceptId) {
+  const used = new Set();
+  for (const other of await servers.listIds()) {
+    if (other === exceptId) continue;
+    const s = await servers.load(other).catch(() => null);
+    const v = s && (await voiceChat(s));
+    if (v?.configured) used.add(v.port);
+  }
+  let port = 24454;
+  while (used.has(port)) port++;
+  return port;
+}
+
+module.exports = { list, saveCustom, setVoiceChat, setupVoiceChat, voiceChat, freeVoicePort };

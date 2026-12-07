@@ -35,6 +35,24 @@ export async function mount(ctx) {
   const listBox = h('div', { class: 'table' });
   const countEl = h('span', { class: 'muted', style: { fontWeight: 600 } });
   const updBtn = h('button', { type: 'button', class: 'btn ghost', style: { color: 'var(--accent-hi)' }, onclick: () => openUpdates() });
+  // Sort: by name, or newest added first (handy right after a round of installs).
+  let sortBy = localStorage.modSort || 'name';
+  const sortSel = h('select', { class: 'in', 'aria-label': 'Sort', style: { height: '36px', fontWeight: 600 } }, [['name', 'Sort: Name'], ['added', 'Sort: Newest added']].map(([v, l]) => h('option', { value: v, selected: v === sortBy }, l)));
+  sortSel.addEventListener('change', () => { sortBy = sortSel.value; localStorage.modSort = sortBy; renderList(); });
+  // History: every update with an Undo that puts the old versions back.
+  const histBtn = h('button', { type: 'button', class: 'btn quiet', html: ic('clock') + 'History', onclick: openHistory });
+  async function openHistory() {
+    let list;
+    try { list = await get(`/api/servers/${id}/content/${kind}/history`); } catch (e) { return fail(e); }
+    const ago = (t) => { const m = (Date.now() - t) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+    const m = modal({ title: 'History', body: list.length ? h('div', { class: 'col', style: { gap: '8px' } },
+      list.map((e) => h('div', { class: 'col', style: { gap: '6px', padding: '10px', background: 'var(--inset)', borderRadius: '12px' } },
+        h('div', { class: 'row', style: { gap: '10px' } }, h('b', { class: 'txt grow' }, e.label), h('span', { class: 'muted' }, ago(e.at)),
+          e.undone ? h('span', { class: 'tag' }, 'Undone') : e.canUndo ? h('button', { type: 'button', class: 'btn small primary', onclick: async () => {
+            try { const r = await post(`/api/servers/${id}/content/${kind}/history/${e.id}/undo`); m.close(); toast(`Put back ${plural(r.count, noun[0])}`, { kind: 'ok' }); load(); } catch (err) { fail(err); }
+          } }, 'Undo') : h('span', { class: 'muted', 'data-tip': 'Old files leave the trash after 7 days' }, 'Expired')),
+        h('div', { class: 'muted', style: { fontSize: '13px' } }, e.changes.map((c) => c.title).join(', '))))) : emptyState('clock', 'No updates yet') });
+  }
   const filterBtn = h('button', { type: 'button', class: 'btn quiet', html: ic('filter') + 'Filter', onclick: (e) => openFilter(e.currentTarget) });
   const searchIn = h('input', { type: 'text', 'aria-label': `Search ${noun[1].toLowerCase()}` });
   searchIn.addEventListener('input', () => { filter.q = searchIn.value.toLowerCase(); renderList(); });
@@ -57,7 +75,8 @@ export async function mount(ctx) {
     updBtn.innerHTML = ic('download') + `Update all (${ups.length})`;
     updBtn.classList.toggle('hidden', !ups.length);
     const shown = items.filter((i) => (!filter.q || i.title.toLowerCase().includes(filter.q) || i.file.toLowerCase().includes(filter.q))
-      && (!filter.updates || upBy.has(i.file)) && (!filter.disabled || !i.enabled) && (!filter.unknown || !i.mr));
+      && (!filter.updates || upBy.has(i.file)) && (!filter.disabled || !i.enabled) && (!filter.unknown || !i.mr))
+      .sort(sortBy === 'added' ? (a, b) => (b.added || 0) - (a.added || 0) : (a, b) => a.title.localeCompare(b.title));
     if (!items.length) {
       listBox.replaceChildren(h('div', { class: 'dropzone', style: { margin: '14px' } }, emptyState(kind === 'datapacks' ? 'datapack' : 'mods', `No ${noun[1].toLowerCase()} yet`, `Drop .${kind === 'datapacks' ? 'zip' : 'jar'} files here.`, h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))));
       return;
@@ -244,7 +263,7 @@ export async function mount(ctx) {
       h('button', { type: 'button', class: 'btn quiet', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile(kind === 'datapacks' ? '.zip,.jar' : '.jar', true); if (f?.length) uploadFiles(f); } }),
       kind === 'mods' ? modrinthAppBtn() : null,
       h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))),
-    h('div', { class: 'toolbar' }, searchBox, filterBtn),
+    h('div', { class: 'toolbar' }, searchBox, sortSel, filterBtn, kind === 'datapacks' ? null : histBtn),
     d.status === 'online' ? h('div', { class: 'muted', style: { fontSize: '13px' } }, 'Restart to apply.') : null,
     listBox, packBox);
 

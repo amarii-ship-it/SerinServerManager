@@ -361,3 +361,13 @@ export async function forceStop(id) {
   const ok = await confirmBig({ title: 'Force stop?', body: 'The server is still saving. Forcing it can lose recent progress or damage the world.', confirm: 'Force stop', danger: true });
   if (ok) await api('POST', `/api/servers/${id}/kill`).catch(fail);
 }
+
+/** Make a test copy of a server, then offer to open it. */
+export async function makeTestCopy(id, go, refreshState) {
+  try {
+    trackTask(await api('POST', `/api/servers/${id}/test-copy`), {
+      doneText: false,
+      onDone: async (r) => { await refreshState?.(); toast(`Test copy ready on port ${r.port}`, { kind: 'ok', actions: [{ label: 'Open', primary: true, run: () => go(`#/s/${r.id}/console`) }] }); },
+    });
+  } catch (e) { fail(e); }
+}
