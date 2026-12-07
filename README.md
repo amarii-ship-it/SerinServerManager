@@ -44,7 +44,7 @@ The app checks for updates on launch and every 6 hours.
 ## Publishing an update
 
 1. Raise `version` in `package.json` (for example `0.1.0` to `0.2.0`).
-2. Commit, then tag and push: `git tag v0.2.0 && git push origin main --tags`.
+2. Commit and push to `main`.
 
 GitHub Actions builds the installer on Windows and publishes the release.
 Installed copies download it and offer a restart.

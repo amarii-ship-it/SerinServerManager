@@ -1,26 +1,47 @@
 # Builds the Windows installer and publishes it as a GitHub release
-# whenever a version tag (like v0.2.0) is pushed. The app updates itself from these releases.
+# whenever main has a version (package.json) that has no release yet.
+# electron-builder creates the vX.Y.Z tag itself. The app updates itself from these releases.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Is this version already released?
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "v$v is already released."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip == 'false'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Build and publish
+        if: steps.check.outputs.skip == 'false'
+      - name: Build and publish v${{ steps.check.outputs.version }}
+        if: steps.check.outputs.skip == 'false'
         run: npx electron-builder --win --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
