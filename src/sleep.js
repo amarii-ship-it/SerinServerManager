@@ -8,6 +8,7 @@ const { bus } = require('./events');
 const servers = require('./servers');
 
 const listeners = new Map(); // id -> { srv, port, host }
+const errors = new Map(); // id -> why the last arm failed
 const lastWake = new Map();
 const onlineSince = new Map();
 const lastActive = new Map();
@@ -173,9 +174,11 @@ async function arm(id) {
     if (want.host === '::' && !triedV4 && ['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EINVAL'].includes(e.code)) { triedV4 = true; entry.host = '0.0.0.0'; srv.listen(want.port, '0.0.0.0'); return; }
     if (listeners.get(id) === entry) listeners.delete(id);
     servers.panelLog(id, `Wake on join can't use port ${want.port}: ${e.code || e.message}`, 'WARN');
+    errors.set(id, e.code === 'EADDRINUSE' ? `port ${want.port} is in use` : (e.code || e.message));
     bus.emit('event', { type: 'servers' });
   });
   srv.on('listening', () => {
+    errors.delete(id);
     servers.panelLog(id, `Asleep. Waiting for a join on port ${want.port}.`);
     bus.emit('event', { type: 'servers' });
   });
@@ -219,4 +222,6 @@ async function releaseAll() { await Promise.all([...listeners.keys()].map(releas
 
 const anyAsleep = () => listeners.size > 0;
 
-module.exports = { start, arm, release, releaseAll, asleep, anyAsleep };
+const wakeError = (id) => errors.get(id) || null;
+
+module.exports = { start, arm, release, releaseAll, asleep, anyAsleep, wakeError };
