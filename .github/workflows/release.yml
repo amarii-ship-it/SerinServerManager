@@ -33,6 +33,16 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Tag v${{ steps.check.outputs.version }}
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        run: |
+          t="v${{ steps.check.outputs.version }}"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null; then
+            git tag "$t" && git push origin "$t"
+          fi
       - uses: actions/setup-node@v4
         if: steps.check.outputs.skip == 'false'
         with:
