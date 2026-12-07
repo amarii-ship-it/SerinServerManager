@@ -35,7 +35,21 @@ npm install
 npm start
 ```
 
-## Building the Windows installer
+## Installing
+
+Download `Serin Server Manager Setup x.y.z.exe` from the
+[Releases page](https://github.com/amarii-ship-it/SerinServerManager/releases) and run it.
+The app checks for updates on launch and every 6 hours.
+
+## Publishing an update
+
+1. Raise `version` in `package.json` (for example `0.1.0` to `0.2.0`).
+2. Commit, then tag and push: `git tag v0.2.0 && git push origin main --tags`.
+
+GitHub Actions builds the installer on Windows and publishes the release.
+Installed copies download it and offer a restart.
+
+## Building the Windows installer yourself
 
 On a Windows PC with Node.js installed:
 

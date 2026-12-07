@@ -1,5 +1,5 @@
 // Boot, routing and the side navigation.
-import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu } from './core.js';
+import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast } from './core.js';
 import { ic, logo, warnIcon } from './icons.js';
 
 const PAGES = {
@@ -159,6 +159,14 @@ async function boot() {
   connectEvents(onEvent);
   setInterval(async () => { try { store.system = await get('/api/system'); renderNav(); } catch {} }, 10000);
   window.addEventListener('hashchange', route);
+  // Desktop app: show a toast once an update has downloaded.
+  let shownFor = null;
+  window.serin?.onUpdate?.((u) => {
+    if (u.status === 'ready' && shownFor !== u.version) {
+      shownFor = u.version;
+      toast(`Update ready: ${u.version}`, { timeout: 0, detail: 'Running servers stop safely first.', actions: [{ label: 'Restart', primary: true, run: () => window.serin.installUpdate() }] });
+    }
+  });
   route();
 }
 boot();

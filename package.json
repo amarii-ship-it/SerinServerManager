@@ -10,9 +10,11 @@
     "engine": "node src/index.js",
     "dist": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "release": "electron-builder --win --publish always"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "pidusage": "^4.0.0",
     "tar": "^7.4.3",
     "yauzl": "^3.2.0",
@@ -25,11 +27,49 @@
   "build": {
     "appId": "app.serin.servermanager",
     "productName": "Serin Server Manager",
-    "files": ["electron/**", "src/**", "public/**", "package.json"],
-    "directories": { "output": "dist" },
-    "win": { "target": ["nsis"], "icon": "build/icon.png" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "shortcutName": "Serin Server Manager" },
-    "mac": { "target": ["dmg"], "icon": "build/icon.png" },
-    "linux": { "target": ["AppImage"], "icon": "build/icon.png" }
+    "files": [
+      "electron/**",
+      "src/**",
+      "public/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Serin Server Manager"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "amarii-ship-it",
+        "repo": "SerinServerManager",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/amarii-ship-it/SerinServerManager.git"
   }
 }

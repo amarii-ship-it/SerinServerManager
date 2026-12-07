@@ -51,13 +51,40 @@ async function runningServers() {
   return n;
 }
 
+// ---------- updates (GitHub Releases) ----------
+let updater = null;
+const updateState = { status: 'idle', version: null, error: null };
+function sendUpdate() { win?.webContents.send('update', updateState); }
+function setupUpdates() {
+  if (!app.isPackaged) return;
+  try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return; }
+  updater.autoDownload = true;
+  updater.autoInstallOnAppQuit = true;
+  updater.on('checking-for-update', () => { updateState.status = 'checking'; sendUpdate(); });
+  updater.on('update-available', (i) => { updateState.status = 'downloading'; updateState.version = i.version; sendUpdate(); });
+  updater.on('update-not-available', () => { updateState.status = 'latest'; sendUpdate(); });
+  updater.on('update-downloaded', (i) => { updateState.status = 'ready'; updateState.version = i.version; sendUpdate(); });
+  updater.on('error', (e) => { updateState.status = 'error'; updateState.error = String(e?.message || e).split('\n')[0]; sendUpdate(); });
+  const check = () => updater.checkForUpdates().catch(() => {});
+  setTimeout(check, 5000);
+  setInterval(check, 6 * 3600e3);
+}
+ipcMain.handle('update-state', () => ({ ...updateState, current: app.getVersion() }));
+ipcMain.handle('check-update', async () => { if (!updater) return { ...updateState, status: 'dev', current: app.getVersion() }; await updater.checkForUpdates().catch(() => {}); return { ...updateState, current: app.getVersion() }; });
+ipcMain.handle('install-update', async () => {
+  if (updateState.status !== 'ready') return;
+  quitting = true;
+  await engine.stopAll();
+  updater.quitAndInstall(false, true);
+});
+
 ipcMain.handle('pick-folder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(createWindow).catch((e) => { dialog.showErrorBox('Serin Manager could not start', String(e?.stack || e)); app.quit(); });
+app.whenReady().then(async () => { await createWindow(); setupUpdates(); }).catch((e) => { dialog.showErrorBox('Serin Manager could not start', String(e?.stack || e)); app.quit(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', async (e) => {
   if (quitting || !engine) return;
