@@ -435,3 +435,8 @@ body.electron .screen{height:calc(100vh - 70px)}
 .quote p{margin:0;line-height:1.5}
 .quote b{color:var(--accent-hi)}
 .quote .cite{align-self:flex-end;color:var(--muted);font-style:italic;font-size:12px}
+.fav{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:12px;border:1.5px solid var(--line);background:transparent;color:var(--dim);cursor:pointer;flex:none}
+.fav svg{width:18px;height:18px;fill:currentColor}
+.fav:hover{color:#ff8aa6;border-color:#5a3a6e}
+.fav.on{color:#ff8aa6;border-color:rgba(255,138,166,.45);background:rgba(255,138,166,.1)}
+.pills button svg{width:15px;height:15px;fill:currentColor;vertical-align:-2px;margin-right:6px}

@@ -1,5 +1,7 @@
 // App settings: data folder, Java runtimes, updates.
-import { get, post, api, h, fail, toast, trackTask, confirmBig, twoClick, bytes, modal } from '../core.js';
+import { get, post, api, h, fail, toast, trackTask, confirmBig, twoClick, bytes, modal, switchEl } from '../core.js';
+import { modrinthGlyph } from '../software.js';
+import { loadFavs } from '../favorites.js';
 import { ic } from '../icons.js';
 
 export const key = 'settings';
@@ -21,6 +23,51 @@ function updatesCard() {
     btn.addEventListener('click', async () => { btn.disabled = true; show(await s.checkUpdate()); btn.disabled = false; });
   }
   return h('section', { class: 'card col', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Updates'), line, h('div', { class: 'row', style: { gap: '8px' } }, btn, restart));
+}
+
+function modrinthCard() {
+  const card = h('section', { class: 'card col', style: { gap: '10px' } });
+  const title = h('h3', { class: 'card-title row', style: { margin: 0, gap: '8px' } }, modrinthGlyph(20), 'Modrinth account');
+  async function draw(acc) {
+    if (!acc) { try { acc = await get('/api/modrinth/account'); } catch (e) { acc = { connected: false }; } }
+    if (!acc.connected) {
+      const tok = h('input', { class: 'in grow', type: 'password', 'aria-label': 'Modrinth token', autocomplete: 'off' });
+      const go = h('button', { type: 'button', class: 'btn primary' }, 'Connect');
+      const connect = async () => {
+        go.disabled = true;
+        try { const a = await post('/api/modrinth/account', { token: tok.value }); await post('/api/modrinth/account/import'); loadFavs(true); draw(a); toast(`Connected as ${a.user.username}`, { kind: 'ok', timeout: 2500 }); }
+        catch (e) { fail(e); go.disabled = false; }
+      };
+      go.addEventListener('click', connect);
+      tok.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+      card.replaceChildren(title,
+        h('div', { class: 'field' }, h('label', {}, 'Personal access token'), h('div', { class: 'row', style: { gap: '8px' } }, tok, go),
+          h('div', { class: 'hint' }, 'Scopes: user data and collections, read and write. ', h('a', { href: 'https://modrinth.com/settings/pats', target: '_blank', rel: 'noopener' }, 'Make a token'))));
+      return;
+    }
+    const target = h('select', { class: 'in', 'aria-label': 'Save favorites to' },
+      h('option', { value: 'follows' }, 'Followed projects'),
+      acc.collections.map((c) => h('option', { value: c.id }, `${c.name} · ${c.count}`)));
+    target.value = acc.target;
+    target.addEventListener('change', async () => { try { await api('PATCH', '/api/modrinth/account', { target: target.value }); } catch (e) { fail(e); } });
+    const pull = h('button', { type: 'button', class: 'btn', html: ic('download') + 'Import from Modrinth' });
+    pull.addEventListener('click', async () => {
+      pull.disabled = true;
+      try { const r = await post('/api/modrinth/account/import'); loadFavs(true); toast(r.added ? `Added ${r.added} favorites` : 'Nothing new', { kind: 'ok', timeout: 2500 }); } catch (e) { fail(e); }
+      pull.disabled = false;
+    });
+    card.replaceChildren(title,
+      h('div', { class: 'row', style: { gap: '10px' } },
+        acc.user.avatar ? h('img', { src: acc.user.avatar, alt: '', style: { width: '32px', height: '32px', borderRadius: '50%' } }) : null,
+        h('b', { class: 'txt grow' }, acc.user.username),
+        h('button', { type: 'button', class: 'btn small ghost', onclick: async () => { try { draw(await api('DELETE', '/api/modrinth/account')); } catch (e) { fail(e); } } }, 'Disconnect')),
+      h('div', { class: 'row wrap', style: { gap: '10px', alignItems: 'flex-end' } },
+        h('div', { class: 'field' }, h('label', {}, 'Save favorites to'), target),
+        h('label', { class: 'row', style: { gap: '8px', fontWeight: 600, height: '40px' } }, switchEl(acc.sync, async (on) => { try { await api('PATCH', '/api/modrinth/account', { sync: on }); } catch (e) { fail(e); } }, 'Sync favorites'), 'Sync favorites'),
+        pull));
+  }
+  draw();
+  return card;
 }
 
 export async function mount() {
@@ -64,6 +111,7 @@ export async function mount() {
           cfg.envLocked ? null : h('button', { type: 'button', class: 'btn', html: ic('upload') + 'Move', onclick: pickTarget })),
         cfg.custom && !cfg.envLocked ? h('button', { type: 'button', class: 'btn small ghost', style: { alignSelf: 'flex-start' }, onclick: () => move(null, true) }, 'Move back to default') : null),
       h('section', { class: 'card col', style: { gap: '6px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Java'), javaBox),
+      modrinthCard(),
       updatesCard(),
       h('section', { class: 'card col', style: { gap: '6px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'About'),
         h('span', { class: 'txt' }, 'Serin Server Manager'),

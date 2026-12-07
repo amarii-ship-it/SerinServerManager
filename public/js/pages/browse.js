@@ -3,10 +3,11 @@ import { store, get, post, h, emptyState, confirmBig, switchEl, plural, menu, to
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
 import { softwareGlyph, modrinthGlyph, logoUrl, PICTURE } from '../software.js';
+import { favButton, loadFavs, onFavs, isFav, toggleFav, favIds } from '../favorites.js';
 
 export const key = (page) => 'browse';
 
-const TABS = { mods: ['Mods', 'mod'], plugins: ['Plugins', 'plugin'], datapacks: ['Datapacks', 'datapack'], modpacks: ['Modpacks', 'modpack'] };
+const TABS = { mods: ['Mods', 'mod'], plugins: ['Plugins', 'plugin'], datapacks: ['Datapacks', 'datapack'], modpacks: ['Modpacks', 'modpack'], favorites: ['Favorites', null] };
 const LOADER_CHOICES = { mods: ['fabric', 'forge', 'neoforge', 'quilt'], modpacks: ['fabric', 'forge', 'neoforge', 'quilt'], plugins: ['paper', 'purpur', 'spigot', 'bukkit', 'folia'], datapacks: [] };
 const LOADER_COLOR = { fabric: '#dbb69b', forge: '#959eef', neoforge: '#f99e6b', quilt: '#c796f9', paper: '#eeaaaa', purpur: '#c3abf7', spigot: '#f1cc84', bukkit: '#f6af7b', folia: '#a5e388' };
 const NICE = (s) => ({ neoforge: 'NeoForge', 'game-mechanics': 'Game Mechanics', 'kitchen-sink': 'Kitchen Sink', worldgen: 'World Generation' }[s] || s.replace(/(^|-)(\w)/g, (_, a, b) => (a ? ' ' : '') + b.toUpperCase()));
@@ -26,10 +27,11 @@ export async function mount(ctx) {
   const server = id ? await get(`/api/servers/${id}`) : null;
   const kind = server ? contentKind(server.type) : null;
   const tabs = server ? [...(kind === 'mods' ? ['mods'] : kind === 'plugins' ? ['plugins'] : []), 'datapacks', ...(kind === 'mods' ? ['modpacks'] : [])] : ['mods', 'plugins', 'datapacks', 'modpacks'];
+  tabs.push('favorites');
   let tagsData = null;
   get('/api/modrinth/tags').then((t) => { tagsData = t; renderFilters(); }).catch(() => {});
 
-  const st = { tab: tabs[0], q: '', sort: 'relevance', limit: Number(localStorage.browseLimit || 20), page: 1, versions: new Set(), loaders: new Set(), categories: new Set(), env: new Set(), lockVersion: !!server, lockLoader: !!server, lockEnv: !!server, hideInstalled: false, showAll: false, snapshots: false, open: { version: true, loader: true, category: true, env: true } };
+  const st = { tab: tabs[0], q: '', sort: 'relevance', limit: Number(localStorage.browseLimit || 20), page: 1, versions: new Set(), loaders: new Set(), categories: new Set(), env: new Set(), lockVersion: !!server, lockLoader: !!server, lockEnv: !!server, hideInstalled: false, showAll: false, favTypes: new Set(), onlyFits: !!server, snapshots: false, open: { version: true, loader: true, category: true, env: true } };
   let installed = new Set();
   let total = 0;
   let reqId = 0;
@@ -58,7 +60,9 @@ export async function mount(ctx) {
   viewSel.addEventListener('change', () => { st.limit = Number(viewSel.value); localStorage.browseLimit = st.limit; st.page = 1; search(); });
 
   function renderPills() {
-    pills.replaceChildren(...tabs.map((k) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(st.tab === k), class: st.tab === k ? 'on' : '', onclick: () => setTab(k) }, TABS[k][0])));
+    pills.replaceChildren(...tabs.map((k) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(st.tab === k), class: st.tab === k ? 'on' : '', html: (k === 'favorites' ? ic('heart') : '') + TABS[k][0], onclick: () => setTab(k) })));
+    const fav = st.tab === 'favorites';
+    for (const x of [sortSel, viewSel, pager, pagerBottom]) x.classList.toggle('hidden', fav);
   }
   function setTab(k) {
     st.tab = k; st.page = 1; st.loaders.clear(); st.categories.clear(); st.showAll = false;
@@ -66,15 +70,18 @@ export async function mount(ctx) {
   }
 
   // ---------- installed state ----------
-  const kindForTab = () => (st.tab === 'datapacks' ? 'datapacks' : kind);
+  const kindsForTab = () => (st.tab === 'datapacks' ? ['datapacks'] : st.tab === 'favorites' ? [kind, 'datapacks'] : [kind]).filter(Boolean);
   async function loadInstalled() {
-    if (!server || !kindForTab()) { installed = new Set(); return; }
-    try { installed = new Set((await get(`/api/servers/${id}/content/${kindForTab()}`)).filter((i) => i.mr).map((i) => i.mr.projectId)); } catch { installed = new Set(); }
+    installed = new Set();
+    if (!server) return;
+    for (const k of kindsForTab()) {
+      try { (await get(`/api/servers/${id}/content/${k}`)).forEach((i) => { if (i.mr) installed.add(i.mr.projectId); }); } catch {}
+    }
   }
 
   // ---------- filters ----------
   const effVersions = () => (server && st.lockVersion && !st.showAll ? [server.mc] : [...st.versions]);
-  const effLoaders = () => (st.tab === 'datapacks' ? [] : server && st.lockLoader && !st.showAll ? LOADERS[server.type] : [...st.loaders]);
+  const effLoaders = (tab = st.tab) => (tab === 'datapacks' ? [] : tab === 'favorites' ? [] : server && st.lockLoader && !st.showAll ? LOADERS[server.type] : [...st.loaders]);
   const effEnv = () => (server && st.lockEnv && st.tab !== 'datapacks' && !st.showAll ? ['server'] : [...st.env]);
 
   function section(keyName, title, body) {
@@ -91,6 +98,12 @@ export async function mount(ctx) {
 
   function renderFilters() {
     const parts = [];
+    if (st.tab === 'favorites') {
+      if (server) parts.push(h('div', { class: 'fsec row between' }, h('b', { class: 'txt', style: { font: '800 16px var(--head)' } }, `Fits ${server.name}`), switchEl(st.onlyFits, (on) => { st.onlyFits = on; search(); }, 'Only ones that fit')));
+      parts.push(section('category', 'Type', ['mods', 'plugins', 'datapacks', 'modpacks'].map((k) => item(st.favTypes.has(k), TABS[k][0], null, () => { st.favTypes.has(k) ? st.favTypes.delete(k) : st.favTypes.add(k); renderFilters(); search(); }))));
+      filters.replaceChildren(...parts);
+      return;
+    }
     if (server) parts.push(h('div', { class: 'fsec row between' }, h('b', { class: 'txt', style: { font: '800 16px var(--head)' } }, 'Hide installed'), switchEl(st.hideInstalled, (on) => { st.hideInstalled = on; renderResults(); }, 'Hide installed')));
     // Game version
     if (server && st.lockVersion) parts.push(section('version', 'Game version', lockedBox([server.mc], 'Game version', () => { st.lockVersion = false; st.versions = new Set([server.mc]); renderFilters(); search(); })));
@@ -127,18 +140,43 @@ export async function mount(ctx) {
   let hits = [];
   async function search() {
     const my = ++reqId;
+    if (st.tab === 'favorites') return searchFavs(my);
     results.replaceChildren(h('div', { class: 'empty' }, 'Searching…'));
     const p = new URLSearchParams({ q: st.q, kind: TABS[st.tab][1], versions: effVersions().join(','), loaders: effLoaders().join(','), categories: [...st.categories].join(','), env: effEnv().join(','), offset: String((st.page - 1) * st.limit), limit: String(st.limit), sort: st.sort });
     try {
       const res = await get(`/api/modrinth/search?${p}`);
       if (my !== reqId) return;
-      hits = res.hits; total = res.total;
+      hits = res.hits.map((x) => ({ ...x, tab: st.tab })); total = res.total;
       notice.replaceChildren();
       renderResults(); renderPager();
       checkHidden(my);
       document.getElementById('main').scrollTo({ top: 0 });
     } catch (e) { if (my === reqId) results.replaceChildren(h('div', { class: 'empty' }, e.message)); }
   }
+
+  let favCache = null;
+  async function searchFavs(my) {
+    notice.replaceChildren();
+    if (!favCache) results.replaceChildren(h('div', { class: 'empty' }, 'Loading…'));
+    try {
+      if (!favCache) favCache = await get('/api/favorites?full=1');
+      if (my !== reqId) return;
+      const q = st.q.trim().toLowerCase();
+      hits = favCache.filter((x) => !x.gone && isFav(x.id)
+        && (!q || x.title.toLowerCase().includes(q) || (x.description || '').toLowerCase().includes(q))
+        && (!st.favTypes.size || st.favTypes.has(x.tab))
+        && (!server || !st.onlyFits || compatible(x, server).ok));
+      total = hits.length;
+      renderResults();
+    } catch (e) { if (my === reqId) results.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+  }
+  // A removed favorite drops out at once; one added back (Undo) needs a fresh fetch.
+  const offFavs = onFavs(() => {
+    if (st.tab !== 'favorites' || !favCache) return;
+    const have = new Set(favCache.map((x) => x.id));
+    if (favIds().some((x) => !have.has(x))) favCache = null;
+    search();
+  });
 
   // When the server's filters hide matches, say how many and offer to show them.
   const notice = h('div');
@@ -173,12 +211,13 @@ export async function mount(ctx) {
 
   function compatible(hit, s) {
     if (!s) return { ok: false, why: '' };
-    const k = st.tab === 'datapacks' ? 'datapacks' : contentKind(s.type);
+    const tab = hit.tab || st.tab;
+    const k = tab === 'datapacks' ? 'datapacks' : contentKind(s.type);
     if (!k) return { ok: false, why: 'Vanilla' };
-    if (st.tab === 'mods' && k !== 'mods') return { ok: false, why: TYPE_LABEL[s.type] };
-    if (st.tab === 'plugins' && k !== 'plugins') return { ok: false, why: TYPE_LABEL[s.type] };
+    if ((tab === 'mods' || tab === 'modpacks') && k !== 'mods') return { ok: false, why: TYPE_LABEL[s.type] };
+    if (tab === 'plugins' && k !== 'plugins') return { ok: false, why: TYPE_LABEL[s.type] };
     if (!(hit.versions || []).includes(s.mc)) return { ok: false, why: `Not for ${s.mc}` };
-    if (st.tab !== 'datapacks' && !LOADERS[s.type].some((l) => (hit.allCategories || hit.categories || []).includes(l))) return { ok: false, why: `Not for ${TYPE_LABEL[s.type]}` };
+    if (tab !== 'datapacks' && !LOADERS[s.type].some((l) => (hit.allCategories || hit.categories || []).includes(l))) return { ok: false, why: `Not for ${TYPE_LABEL[s.type]}` };
     return { ok: true, kind: k };
   }
 
@@ -186,7 +225,7 @@ export async function mount(ctx) {
     const c = compatible(hit, s);
     if (btn) { btn.disabled = true; btn.textContent = 'Installing…'; }
     try {
-      trackTask(await post(`/api/servers/${s.id}/content/${c.kind || (st.tab === 'datapacks' ? 'datapacks' : contentKind(s.type))}/install`, { projectId: hit.id, versionId, title: hit.title }), {
+      trackTask(await post(`/api/servers/${s.id}/content/${c.kind || (hit.tab === 'datapacks' ? 'datapacks' : contentKind(s.type))}/install`, { projectId: hit.id, versionId, title: hit.title }), {
         doneText: false,
         onDone: (r) => {
           toast(`Installed ${hit.title}${server ? '' : ` on ${s.name}`}`, { kind: 'ok', detail: r?.installed?.length > 1 ? `Plus ${r.installed.length - 1} required ${r.installed.length === 2 ? 'mod' : 'mods'}.` : null });
@@ -197,7 +236,7 @@ export async function mount(ctx) {
   }
 
   function whyNot(hit) {
-    if (!server || st.tab === 'modpacks') return null;
+    if (!server || hit.tab === 'modpacks') return null;
     const c = compatible(hit, server);
     if (c.ok) return null;
     if (!(hit.versions || []).includes(server.mc)) return `No ${server.mc} version`;
@@ -211,7 +250,7 @@ export async function mount(ctx) {
     if (!ok) return;
     try {
       if (!versionId) {
-        const vs = await get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: effLoaders().join(','), mc: effVersions()[0] || '' })}`);
+        const vs = await get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: (server ? LOADERS[server.type] : effLoaders()).join(','), mc: server ? server.mc : effVersions()[0] || '' })}`);
         versionId = vs[0]?.id;
         if (!versionId) return toast('No version fits this server.', { kind: 'err' });
       }
@@ -220,8 +259,8 @@ export async function mount(ctx) {
   }
 
   function installButton(hit) {
-    if (st.tab === 'modpacks' && server) return h('button', { type: 'button', class: 'inst', html: ic('cube') + 'Switch to this', onclick: (e) => { e.stopPropagation(); switchPack(hit); } });
-    if (st.tab === 'modpacks') return h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Create server', onclick: (e) => { e.stopPropagation(); go(`#/import/modrinth:${hit.id}`); } });
+    if (hit.tab === 'modpacks' && server) return h('button', { type: 'button', class: 'inst', html: ic('cube') + 'Switch to this', onclick: (e) => { e.stopPropagation(); switchPack(hit); } });
+    if (hit.tab === 'modpacks') return h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Create server', onclick: (e) => { e.stopPropagation(); go(`#/import/modrinth:${hit.id}`); } });
     if (server) {
       if (installed.has(hit.id)) return h('button', { type: 'button', class: 'inst done', disabled: true, html: ic('check') + 'Installed' });
       const c = compatible(hit, server);
@@ -248,7 +287,7 @@ export async function mount(ctx) {
   function tagsFor(hit) {
     const cats = Object.fromEntries((tagsData?.categories || []).map((c) => [c.name, c.icon]));
     const lic = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
-    const list = [st.tab !== 'datapacks' ? envTag(hit) : null];
+    const list = [hit.tab !== 'datapacks' ? envTag(hit) : null];
     const shown = (hit.categories || []).slice(0, 5);
     for (const c of shown) {
       const loader = LOADER_COLOR[c];
@@ -260,15 +299,24 @@ export async function mount(ctx) {
 
   function renderResults() {
     const list = st.hideInstalled ? hits.filter((x) => !installed.has(x.id)) : hits;
+    if (!list.length && st.tab === 'favorites') { results.replaceChildren(emptyState('heart', 'No favorites', favCache?.length ? 'None match these filters.' : 'Heart a project to keep it here.')); return; }
     if (!list.length) { results.replaceChildren(emptyState('search', 'Nothing found', server && (st.lockVersion || st.lockLoader) ? `Nothing for Minecraft ${server.mc} on ${server.typeLabel} matches.` : 'Try other filters.')); return; }
     results.replaceChildren(...list.map((hit) => {
       const card = h('article', { class: 'hit', tabindex: '0' },
         hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'ico' }, hit.title[0]),
-        h('div', { class: 'mid' }, h('div', { class: 'ttl' }, h('b', {}, hit.title), h('span', {}, `by ${hit.author}`), whyNot(hit) ? h('span', { class: 'tag err' }, whyNot(hit)) : null), h('div', { class: 'desc' }, hit.description), h('div', { class: 'tags' }, tagsFor(hit))),
-        h('div', { class: 'rt' }, installButton(hit),
+        h('div', { class: 'mid' }, h('div', { class: 'ttl' }, h('b', {}, hit.title), hit.author ? h('span', {}, `by ${hit.author}`) : null, st.tab === 'favorites' ? h('span', { class: 'ctag' }, TABS[hit.tab]?.[0] || 'Mods') : null, whyNot(hit) ? h('span', { class: 'tag err' }, whyNot(hit)) : null), h('div', { class: 'desc' }, hit.description), h('div', { class: 'tags' }, tagsFor(hit))),
+        h('div', { class: 'rt' }, h('div', { class: 'row', style: { gap: '8px' } }, favButton(hit), installButton(hit)),
           h('div', { class: 'stats' }, h('span', { 'data-tip': 'Downloads', html: ic('download') }, num(hit.downloads)), h('span', { 'data-tip': 'Followers', html: ic('heart') }, num(hit.follows))),
           h('div', { class: 'stats' }, h('span', { html: ic('clock') }, ago(hit.updated)))));
       card.addEventListener('click', () => details(hit));
+      card.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        menu(e.clientX, e.clientY, [
+          { label: isFav(hit.id) ? 'Remove from favorites' : 'Favorite', icon: 'heart', run: () => toggleFav(hit) },
+          { label: 'Details', icon: 'search', run: () => details(hit) },
+          { label: 'Open on Modrinth', icon: 'globe', run: () => window.open(`https://modrinth.com/${hit.type || 'mod'}/${hit.slug || hit.id}`, '_blank') },
+        ]);
+      });
       card.addEventListener('keydown', (e) => { if (e.key === 'Enter') details(hit); });
       return card;
     }));
@@ -278,14 +326,14 @@ export async function mount(ctx) {
   async function details(hit) {
     const m = modal({ title: hit.title, wide: true, body: h('div', { class: 'empty' }, 'Loading…') });
     try {
-      const [p, versions] = await Promise.all([get(`/api/modrinth/project/${hit.id}`), get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: effLoaders().join(','), mc: server && st.lockVersion ? server.mc : '' })}`)]);
+      const [p, versions] = await Promise.all([get(`/api/modrinth/project/${hit.id}`), get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: (hit.tab === 'datapacks' ? [] : server && (st.lockLoader || st.tab === 'favorites') ? LOADERS[server.type] : effLoaders(hit.tab)).join(','), mc: server && (st.lockVersion || st.tab === 'favorites') ? server.mc : '' })}`)]);
       const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
       const vrows = versions.slice(0, 30).map((v) => {
         let act;
-        if (st.tab === 'modpacks' && server) act = h('button', { type: 'button', class: 'btn small primary', onclick: () => { m.close(); switchPack(hit, v.id); } }, 'Switch');
-        else if (st.tab === 'modpacks') act = h('button', { type: 'button', class: 'btn small', onclick: () => { m.close(); go(`#/import/modrinth:${hit.id}`); } }, 'Create server');
+        if (hit.tab === 'modpacks' && server) act = h('button', { type: 'button', class: 'btn small primary', onclick: () => { m.close(); switchPack(hit, v.id); } }, 'Switch');
+        else if (hit.tab === 'modpacks') act = h('button', { type: 'button', class: 'btn small', onclick: () => { m.close(); go(`#/import/modrinth:${hit.id}`); } }, 'Create server');
         else if (server) {
-          const ok = v.game_versions.includes(server.mc) && (st.tab === 'datapacks' || v.loaders.some((l) => LOADERS[server.type].includes(l)));
+          const ok = v.game_versions.includes(server.mc) && (hit.tab === 'datapacks' || v.loaders.some((l) => LOADERS[server.type].includes(l)));
           act = h('button', { type: 'button', class: 'btn small' + (ok ? ' primary' : ''), disabled: !ok, onclick: (e) => { m.close(); install(hit, server, null, v.id); } }, ok ? 'Install' : 'Incompatible');
         } else act = null;
         return h('div', { class: 'vrow' }, h('b', { class: 'txt' }, v.version_number), h('span', { class: 'muted', style: { fontSize: '12px' } }, `${v.loaders.map(NICE).join(', ')} · ${v.game_versions.slice(-3).join(', ')}${v.game_versions.length > 3 ? '…' : ''}`), h('span', { class: 'muted', style: { fontSize: '12px' } }, new Date(v.date_published).toLocaleDateString()), act);
@@ -294,7 +342,7 @@ export async function mount(ctx) {
         h('div', { class: 'row', style: { gap: '16px', alignItems: 'flex-start' } }, hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', style: { width: '96px', height: '96px', borderRadius: '18px' } }) : null,
           h('div', { class: 'col grow', style: { gap: '8px' } }, h('span', { class: 'txt' }, p.description), h('div', { class: 'tags row wrap', style: { gap: '6px' } }, tagsFor(hit)),
             h('div', { class: 'row wrap', style: { gap: '12px', fontWeight: 600 } }, links.map(([l, u]) => h('a', { href: u, target: '_blank', rel: 'noopener' }, l)))),
-          h('div', { class: 'col', style: { alignItems: 'flex-end', gap: '8px' } }, installButton(hit), h('span', { class: 'muted' }, `${num(p.downloads)} downloads`))),
+          h('div', { class: 'col', style: { alignItems: 'flex-end', gap: '8px' } }, h('div', { class: 'row', style: { gap: '8px' } }, favButton(hit), installButton(hit)), h('span', { class: 'muted' }, `${num(p.downloads)} downloads`))),
         p.gallery?.length ? h('div', { class: 'gallery' }, p.gallery.slice(0, 6).map((g) => h('img', { src: g.url, alt: g.title || '', loading: 'lazy' }))) : null,
         h('h3', { class: 'card-title', style: { margin: '6px 0 0' } }, server && st.lockVersion ? `Versions for ${server.mc}` : 'Versions'),
         vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.')));
@@ -305,11 +353,12 @@ export async function mount(ctx) {
     h('div', { class: 'col', style: { gap: '16px' } }, head, pills, searchBox, h('div', { class: 'row wrap', style: { gap: '8px' } }, sortSel, viewSel, pager), notice, results, h('div', { class: 'row' }, pagerBottom)),
     filters);
   renderPills(); renderFilters();
-  await loadInstalled();
+  await Promise.all([loadInstalled(), loadFavs(true)]);
   search();
 
   return {
     el,
+    destroy: offFavs,
     focus(sub, arg) {
       const [tab, q] = (arg || '').split('/');
       if (tab && TABS[tab] && tabs.includes(tab) && tab !== st.tab) setTab(tab);

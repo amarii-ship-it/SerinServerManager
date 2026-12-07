@@ -19,6 +19,7 @@ const players = require('./players');
 const creator = require('./creator');
 const schedule = require('./schedule');
 const ports = require('./ports');
+const favorites = require('./favorites');
 const { installedJava } = require('./java');
 
 const PUBLIC = path.join(ROOT, 'public');
@@ -429,6 +430,16 @@ route('GET', '/api/servers/:id/connect', async ({ p }) => {
 });
 
 // ---------- data folder ----------
+// ---------- favorites and Modrinth account ----------
+route('GET', '/api/favorites', ({ url }) => favorites.list({ full: url.searchParams.get('full') === '1' }));
+route('POST', '/api/favorites', async ({ req }) => favorites.add(await body(req)));
+route('DELETE', '/api/favorites/:pid', ({ p }) => favorites.remove(p.pid));
+route('GET', '/api/modrinth/account', () => favorites.account());
+route('POST', '/api/modrinth/account', async ({ req }) => favorites.connect((await body(req)).token));
+route('PATCH', '/api/modrinth/account', async ({ req }) => favorites.setOptions(await body(req)));
+route('DELETE', '/api/modrinth/account', () => favorites.disconnect());
+route('POST', '/api/modrinth/account/import', () => favorites.importRemote());
+
 route('GET', '/api/settings', () => ({ dataDir: DIRS.data, defaultDir: require('./util').DEFAULT_DATA, custom: path.resolve(DIRS.data) !== path.resolve(require('./util').DEFAULT_DATA), envLocked: !!process.env.SERIN_DATA }));
 route('POST', '/api/data/move', async ({ req }) => {
   const { target, useDefault } = await body(req);
