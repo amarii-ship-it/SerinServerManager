@@ -473,6 +473,7 @@ function commandAndWait(id, cmd, match, timeout = 15000) {
 }
 
 const isRunning = (id) => !!rt(id).proc;
+const runningIds = () => [...runtime.keys()].filter(isRunning);
 
 async function stopAll() {
   const ids = [...runtime.keys()].filter(isRunning);
@@ -480,12 +481,12 @@ async function stopAll() {
     const r = rt(id);
     r.proc.once('exit', resolve);
     stop(id);
-    setTimeout(resolve, 60000);
+    setTimeout(resolve, 100000); // longer than stop()'s 90 s force-kill, so saves can finish
   })));
 }
 
 module.exports = {
   listIds, load, saveMeta, newId, summary, details, readProps, updateProperties, lanAddress,
-  start, stop, restart, kill, command, commandAndWait, isRunning, stopAll, startChecks, nextFreePort,
+  start, stop, restart, kill, command, commandAndWait, isRunning, runningIds, stopAll, startChecks, nextFreePort,
   addIssue, dismissIssue, clearIssues, panelLog, rt, setStatus, metaFile,
 };

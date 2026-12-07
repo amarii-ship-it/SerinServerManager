@@ -23,7 +23,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.setName('Serin Server Manager');
 if (process.platform === 'win32') app.setAppUserModelId('app.serin.servermanager');
 
-let win, engine, tray, quitting = false, toldTray = false;
+let win, engine, tray, quitting = false, toldTray = false, ready = false, wantShow = false;
 
 async function createWindow() {
   const { startEngine } = require('../src/index');
@@ -38,42 +38,66 @@ async function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   Menu.setApplicationMenu(null);
-  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); else ensureTray(); });
+  win.once('ready-to-show', () => { ready = true; if (!process.argv.includes('--hidden') || wantShow) win.show(); else ensureTray(); });
   // Links to websites open in the normal browser.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(engine.url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
-  win.on('close', async (e) => {
+  // preventDefault has to run before any await, or the window is already gone.
+  win.on('close', (e) => {
     if (quitting) return;
-    // With wake on join on, closing hides to the tray so the server can still be woken.
-    if (await wakeServers()) {
-      e.preventDefault();
-      win.hide();
-      ensureTray();
-      if (!toldTray && Notification.isSupported()) { toldTray = true; new Notification({ title: 'Serin Manager', body: 'Still running in the tray.' }).show(); }
-      return;
-    }
-    const running = await runningServers();
-    if (!running) return;
     e.preventDefault();
+    onClose().catch(() => {});
+  });
+  // Windows shutdown, restart or sign-out: stop servers so worlds save.
+  win.on('query-session-end', (e) => {
+    if (!anyRunning()) return;
+    e.preventDefault();
+    quitApp().catch(() => {});
+  });
+  win.on('session-end', () => { if (!quitting) quitApp().catch(() => {}); });
+  await win.loadURL(engine.url);
+}
+
+async function onClose() {
+  // With wake on join on, closing hides to the tray so the server can still be woken.
+  if (await wakeServers()) {
+    win.hide();
+    ensureTray();
+    if (!toldTray && Notification.isSupported()) { toldTray = true; new Notification({ title: 'Serin Manager', body: 'Still running in the tray.' }).show(); }
+    return;
+  }
+  const running = await runningServers();
+  if (running) {
     const { response } = await dialog.showMessageBox(win, {
       type: 'question', buttons: ['Stop and quit', 'Cancel'], defaultId: 0, cancelId: 1,
       title: 'Serin Manager', message: `${running} server${running === 1 ? ' is' : 's are'} running.`,
     });
     if (response !== 0) return;
-    quitting = true;
-    win.webContents.executeJavaScript('document.title="Stopping servers…"').catch(() => {});
-    await engine.stopAll();
-    app.quit();
-  });
-  await win.loadURL(engine.url);
+  }
+  await quitApp();
 }
+
+/** Stop every server, then quit. Safe to call more than once. */
+let quitPromise = null;
+function quitApp() {
+  if (quitPromise) return quitPromise;
+  quitting = true;
+  if (win && !win.isDestroyed()) { win.webContents.executeJavaScript('document.title="Stopping servers…"').catch(() => {}); }
+  quitPromise = (async () => { try { await engine?.stopAll(); } finally { app.quit(); } })();
+  return quitPromise;
+}
+const anyRunning = () => require('../src/servers').runningIds().length > 0;
 
 async function wakeServers() {
   const servers = require('../src/servers');
   for (const id of await servers.listIds()) { const s = await servers.load(id).catch(() => null); if (s?.wakeOnJoin) return true; }
   return false;
 }
-function showWindow() { if (!win) return; win.show(); if (win.isMinimized()) win.restore(); win.focus(); }
+function showWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (!ready) { wantShow = true; return; }
+  win.show(); if (win.isMinimized()) win.restore(); win.focus();
+}
 function ensureTray() {
   if (tray) return;
   const img = nativeImage.createFromPath(path.join(__dirname, 'tray.png')).resize({ width: 16, height: 16 });
@@ -82,7 +106,7 @@ function ensureTray() {
   tray.on('click', showWindow);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open', click: showWindow },
-    { label: 'Quit', click: async () => { quitting = true; await engine?.stopAll(); app.quit(); } },
+    { label: 'Quit', click: () => { quitApp().catch(() => {}); } },
   ]));
 }
 
@@ -96,7 +120,7 @@ async function runningServers() {
 // ---------- updates (GitHub Releases) ----------
 let updater = null;
 const updateState = { status: 'idle', version: null, error: null };
-function sendUpdate() { win?.webContents.send('update', updateState); }
+function sendUpdate() { if (win && !win.isDestroyed()) win.webContents.send('update', updateState); }
 function setupUpdates() {
   if (!app.isPackaged) return;
   try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return; }
@@ -139,7 +163,9 @@ ipcMain.handle('pick-folder', async () => {
 app.on('second-instance', showWindow);
 app.whenReady().then(async () => { loadSettings(); applyAwake(); applyLogin(); await createWindow(); setupUpdates(); }).catch((e) => { dialog.showErrorBox('Serin Manager could not start', String(e?.stack || e)); app.quit(); });
 app.on('window-all-closed', () => { if (!tray) app.quit(); });
-app.on('before-quit', async (e) => {
+app.on('before-quit', (e) => {
   if (quitting || !engine) return;
-  if (await runningServers()) { e.preventDefault(); quitting = true; await engine.stopAll(); app.quit(); }
+  if (!anyRunning()) { quitting = true; return; }
+  e.preventDefault();
+  quitApp().catch(() => {});
 });
