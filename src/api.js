@@ -280,8 +280,10 @@ route('POST', '/api/servers/:id/content/:kind/update', async ({ p, req }) => {
 // ---------- Modrinth ----------
 route('GET', '/api/modrinth/search', async ({ url }) => {
   const sp = url.searchParams;
-  return modrinth.search({ query: sp.get('q') || '', kind: sp.get('kind') || 'mod', loaders: (sp.get('loaders') || '').split(',').filter(Boolean), mc: sp.get('mc') || undefined, offset: Number(sp.get('offset') || 0), limit: Number(sp.get('limit') || 20), sort: sp.get('sort') || 'relevance' });
+  const list = (k) => (sp.get(k) || '').split(',').filter(Boolean);
+  return modrinth.search({ query: sp.get('q') || '', kind: sp.get('kind') || 'mod', loaders: list('loaders'), mc: sp.get('mc') || undefined, versions: list('versions'), categories: list('categories'), env: list('env'), offset: Number(sp.get('offset') || 0), limit: Number(sp.get('limit') || 20), sort: sp.get('sort') || 'relevance' });
 });
+route('GET', '/api/modrinth/tags', () => modrinth.tags());
 route('GET', '/api/modrinth/project/:pid', ({ p }) => modrinth.project(p.pid));
 route('GET', '/api/modrinth/project/:pid/versions', ({ p, url }) => modrinth.versions(p.pid, { loaders: (url.searchParams.get('loaders') || '').split(',').filter(Boolean), mc: url.searchParams.get('mc') || undefined }));
 

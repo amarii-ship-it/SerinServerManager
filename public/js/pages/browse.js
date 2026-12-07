@@ -1,0 +1,273 @@
+// Browse: a Modrinth catalog. Open browsing, or locked to one server's Minecraft version and loader.
+import { store, get, post, h, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
+import { ic, raw } from '../icons.js';
+import { serverIcon } from '../app.js';
+
+export const key = (page) => 'browse';
+
+const TABS = { mods: ['Mods', 'mod'], plugins: ['Plugins', 'plugin'], datapacks: ['Datapacks', 'datapack'], modpacks: ['Modpacks', 'modpack'] };
+const LOADER_CHOICES = { mods: ['fabric', 'forge', 'neoforge', 'quilt'], modpacks: ['fabric', 'forge', 'neoforge', 'quilt'], plugins: ['paper', 'purpur', 'spigot', 'bukkit', 'folia'], datapacks: [] };
+const LOADER_COLOR = { fabric: '#dbb69b', forge: '#959eef', neoforge: '#f99e6b', quilt: '#c796f9', paper: '#eeaaaa', purpur: '#c3abf7', spigot: '#f1cc84', bukkit: '#f6af7b', folia: '#a5e388' };
+const NICE = (s) => ({ neoforge: 'NeoForge', 'game-mechanics': 'Game Mechanics', 'kitchen-sink': 'Kitchen Sink', worldgen: 'World Generation' }[s] || s.replace(/(^|-)(\w)/g, (_, a, b) => (a ? ' ' : '') + b.toUpperCase()));
+const num = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n));
+const unit = (n, w) => `${n} ${w}${n === 1 ? '' : 's'} ago`;
+const ago = (t) => { const s = (Date.now() - new Date(t)) / 1000; if (s < 3600) return unit(Math.max(1, Math.floor(s / 60)), 'minute'); if (s < 86400) return unit(Math.floor(s / 3600), 'hour'); const d = s / 86400; if (d < 30) return unit(Math.floor(d), 'day'); if (d < 365) return unit(Math.floor(d / 30), 'month'); return unit(Math.floor(d / 365), 'year'); };
+const svgImg = (svg, color = '#a9a3d6') => {
+  if (!svg) return null;
+  let s = svg.replace(/currentColor/g, color);
+  if (!/xmlns=/.test(s)) s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  return h('img', { alt: '', src: 'data:image/svg+xml,' + encodeURIComponent(s) });
+};
+
+export async function mount(ctx) {
+  const { id, go } = ctx;
+  const server = id ? await get(`/api/servers/${id}`) : null;
+  const kind = server ? contentKind(server.type) : null;
+  const tabs = server ? [...(kind === 'mods' ? ['mods'] : kind === 'plugins' ? ['plugins'] : []), 'datapacks'] : ['mods', 'plugins', 'datapacks', 'modpacks'];
+  let tagsData = null;
+  get('/api/modrinth/tags').then((t) => { tagsData = t; renderFilters(); }).catch(() => {});
+
+  const st = { tab: tabs[0], q: '', sort: 'relevance', limit: Number(localStorage.browseLimit || 20), page: 1, versions: new Set(), loaders: new Set(), categories: new Set(), env: new Set(), lockVersion: !!server, lockLoader: !!server, lockEnv: !!server, hideInstalled: false, snapshots: false, open: { version: true, loader: true, category: true, env: true } };
+  let installed = new Set();
+  let total = 0;
+  let reqId = 0;
+
+  // ---------- header ----------
+  const head = server
+    ? h('div', { class: 'bhead' },
+      h('button', { type: 'button', class: 'back', 'aria-label': 'Back', html: `<svg viewBox="0 0 24 24">${raw.left}</svg>`, onclick: () => go(`#/s/${id}/${st.tab === 'datapacks' ? 'datapacks' : 'mods'}`) }),
+      serverIcon(server, 30),
+      h('div', { class: 'col' }, h('h1', {}, server.name), h('div', { class: 'sub' }, h('span', {}, 'Installing content'), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, `Minecraft ${server.mc}`), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, server.typeLabel))))
+    : h('div', { class: 'bhead' }, h('h1', {}, 'Browse'));
+  const pills = h('div', { class: 'pills', role: 'tablist' });
+  const searchIn = h('input', { type: 'text', 'aria-label': 'Search' });
+  const searchBox = h('div', { class: 'search', style: { height: '48px', borderRadius: '14px', flex: 'none' }, html: ic('search') });
+  searchBox.append(searchIn);
+  const sortSel = h('select', { class: 'in', 'aria-label': 'Sort by', style: { height: '40px', fontWeight: 700 } }, [['relevance', 'Relevance'], ['downloads', 'Downloads'], ['follows', 'Followers'], ['newest', 'Date published'], ['updated', 'Date updated']].map(([v, l]) => h('option', { value: v }, `Sort by: ${l}`)));
+  const viewSel = h('select', { class: 'in', 'aria-label': 'View', style: { height: '40px', fontWeight: 700 } }, [20, 50, 100].map((n) => h('option', { value: n, selected: n === st.limit }, `View: ${n}`)));
+  const pager = h('div', { class: 'pager' });
+  const pagerBottom = h('div', { class: 'pager' });
+  const results = h('div', { class: 'col', style: { gap: '12px' } });
+  const filters = h('aside', { class: 'filters', 'aria-label': 'Filters' });
+
+  let t;
+  searchIn.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { st.q = searchIn.value; st.page = 1; search(); }, 300); });
+  sortSel.addEventListener('change', () => { st.sort = sortSel.value; st.page = 1; search(); });
+  viewSel.addEventListener('change', () => { st.limit = Number(viewSel.value); localStorage.browseLimit = st.limit; st.page = 1; search(); });
+
+  function renderPills() {
+    pills.replaceChildren(...tabs.map((k) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(st.tab === k), class: st.tab === k ? 'on' : '', onclick: () => setTab(k) }, TABS[k][0])));
+  }
+  function setTab(k) {
+    st.tab = k; st.page = 1; st.loaders.clear(); st.categories.clear();
+    renderPills(); renderFilters(); loadInstalled().then(search);
+  }
+
+  // ---------- installed state ----------
+  const kindForTab = () => (st.tab === 'datapacks' ? 'datapacks' : kind);
+  async function loadInstalled() {
+    if (!server || !kindForTab()) { installed = new Set(); return; }
+    try { installed = new Set((await get(`/api/servers/${id}/content/${kindForTab()}`)).filter((i) => i.mr).map((i) => i.mr.projectId)); } catch { installed = new Set(); }
+  }
+
+  // ---------- filters ----------
+  const effVersions = () => (server && st.lockVersion ? [server.mc] : [...st.versions]);
+  const effLoaders = () => (st.tab === 'datapacks' ? [] : server && st.lockLoader ? LOADERS[server.type] : [...st.loaders]);
+  const effEnv = () => (server && st.lockEnv && st.tab !== 'datapacks' ? ['server'] : [...st.env]);
+
+  function section(keyName, title, body) {
+    const open = st.open[keyName];
+    return h('div', { class: 'fsec' },
+      h('button', { type: 'button', class: 'fh', 'aria-expanded': String(open), onclick: () => { st.open[keyName] = !open; renderFilters(); } }, title, h('span', { html: `<svg viewBox="0 0 24 24">${open ? raw.up : raw.down}</svg>` })),
+      open ? h('div', { class: 'fbody' }, body) : null);
+  }
+  const item = (on, label, iconEl, click) => h('button', { type: 'button', class: 'fitem' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: click }, iconEl, h('span', {}, label), h('span', { html: `<svg class="ck" viewBox="0 0 24 24">${raw.check}</svg>` }));
+  const lockedBox = (chips, what, unlock) => h('div', { class: 'col', style: { gap: '8px' } }, h('div', { class: 'row wrap', style: { gap: '6px' } }, chips.map((c) => h('span', { class: 'lockchip' }, c))),
+    h('div', { class: 'locked' }, h('b', {}, `${what} is set by the server`), h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Unlocking can show content that won\'t run on it.'),
+      h('button', { type: 'button', class: 'btn small', style: { alignSelf: 'flex-start' }, html: ic('unlock') + 'Unlock filter', onclick: unlock })));
+  const relock = (fn) => (server ? h('button', { type: 'button', class: 'btn small ghost', style: { alignSelf: 'flex-start', marginTop: '4px' }, html: ic('lock') + 'Match the server', onclick: fn }) : null);
+
+  function renderFilters() {
+    const parts = [];
+    if (server) parts.push(h('div', { class: 'fsec row between' }, h('b', { class: 'txt', style: { font: '800 16px var(--head)' } }, 'Hide installed'), switchEl(st.hideInstalled, (on) => { st.hideInstalled = on; renderResults(); }, 'Hide installed')));
+    // Game version
+    if (server && st.lockVersion) parts.push(section('version', 'Game version', lockedBox([server.mc], 'Game version', () => { st.lockVersion = false; st.versions = new Set([server.mc]); renderFilters(); search(); })));
+    else {
+      const vs = (tagsData?.gameVersions || []).filter((v) => st.snapshots || v.type === 'release');
+      const vsearch = h('input', { class: 'in', 'aria-label': 'Find a version', style: { height: '34px', marginBottom: '6px' } });
+      const list = h('div', { class: 'vlist' });
+      const fill = () => list.replaceChildren(...vs.filter((v) => !vsearch.value || v.version.includes(vsearch.value)).slice(0, 200).map((v) => item(st.versions.has(v.version), v.version, null, () => { st.versions.has(v.version) ? st.versions.delete(v.version) : st.versions.add(v.version); st.page = 1; fill(); search(); })));
+      vsearch.addEventListener('input', fill);
+      fill();
+      parts.push(section('version', 'Game version', [vsearch, list, h('label', { class: 'row between', style: { padding: '8px 8px 0', fontWeight: 600 } }, 'Show snapshots', switchEl(st.snapshots, (on) => { st.snapshots = on; renderFilters(); })), relock(() => { st.lockVersion = true; st.versions.clear(); renderFilters(); search(); })]));
+    }
+    // Loader
+    if (st.tab !== 'datapacks') {
+      if (server && st.lockLoader) parts.push(section('loader', 'Loader', lockedBox([server.typeLabel], 'Loader', () => { st.lockLoader = false; st.loaders = new Set(LOADERS[server.type].slice(0, 1)); renderFilters(); search(); })));
+      else {
+        const icons = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
+        parts.push(section('loader', 'Loader', [...LOADER_CHOICES[st.tab].map((l) => item(st.loaders.has(l), NICE(l), svgImg(icons[l], LOADER_COLOR[l]), () => { st.loaders.has(l) ? st.loaders.delete(l) : st.loaders.add(l); st.page = 1; renderFilters(); search(); })), relock(() => { st.lockLoader = true; st.loaders.clear(); renderFilters(); search(); })]));
+      }
+    }
+    // Category
+    const ctype = st.tab === 'modpacks' ? 'modpack' : 'mod';
+    const cats = (tagsData?.categories || []).filter((c) => c.type === ctype);
+    parts.push(section('category', 'Category', cats.length ? cats.map((c) => item(st.categories.has(c.name), NICE(c.name), svgImg(c.icon), () => { st.categories.has(c.name) ? st.categories.delete(c.name) : st.categories.add(c.name); st.page = 1; renderFilters(); search(); })) : h('span', { class: 'muted', style: { padding: '4px 8px' } }, 'Loading…')));
+    // Environment
+    if (st.tab !== 'datapacks') {
+      if (server && st.lockEnv) parts.push(section('env', 'Environment', lockedBox(['Server'], 'Environment', () => { st.lockEnv = false; st.env = new Set(['server']); renderFilters(); search(); })));
+      else parts.push(section('env', 'Environment', [['client', 'Client'], ['server', 'Server']].map(([k, l]) => item(st.env.has(k), l, h('span', { html: ic(k === 'client' ? 'console' : 'jar') }), () => { st.env.has(k) ? st.env.delete(k) : st.env.add(k); st.page = 1; renderFilters(); search(); }))));
+    }
+    filters.replaceChildren(...parts);
+  }
+
+  // ---------- search ----------
+  let hits = [];
+  async function search() {
+    const my = ++reqId;
+    results.replaceChildren(h('div', { class: 'empty' }, 'Searching…'));
+    const p = new URLSearchParams({ q: st.q, kind: TABS[st.tab][1], versions: effVersions().join(','), loaders: effLoaders().join(','), categories: [...st.categories].join(','), env: effEnv().join(','), offset: String((st.page - 1) * st.limit), limit: String(st.limit), sort: st.sort });
+    try {
+      const res = await get(`/api/modrinth/search?${p}`);
+      if (my !== reqId) return;
+      hits = res.hits; total = res.total;
+      renderResults(); renderPager();
+      document.getElementById('main').scrollTo({ top: 0 });
+    } catch (e) { if (my === reqId) results.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+  }
+
+  function renderPager() {
+    const pages = Math.max(1, Math.ceil(total / st.limit));
+    const mk = (n) => h('button', { type: 'button', class: n === st.page ? 'on' : '', onclick: () => { st.page = n; search(); } }, String(n));
+    const nums = [];
+    const add = (n) => { if (!nums.includes(n) && n >= 1 && n <= pages) nums.push(n); };
+    [1, st.page - 1, st.page, st.page + 1, pages].forEach(add);
+    nums.sort((a, b) => a - b);
+    const kids = [h('button', { type: 'button', 'aria-label': 'Previous page', disabled: st.page === 1, html: `<svg viewBox="0 0 24 24">${raw.left}</svg>`, onclick: () => { st.page--; search(); } })];
+    nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) kids.push(h('span', { class: 'gap' }, '…')); kids.push(mk(n)); });
+    kids.push(h('button', { type: 'button', 'aria-label': 'Next page', disabled: st.page >= pages, html: `<svg viewBox="0 0 24 24">${raw.right}</svg>`, onclick: () => { st.page++; search(); } }));
+    pager.replaceChildren(...kids);
+    pagerBottom.replaceChildren(...kids.map((k) => { const c = k.cloneNode(true); c.onclick = null; c.addEventListener('click', () => k.click()); return c; }));
+  }
+
+  function compatible(hit, s) {
+    if (!s) return { ok: false, why: '' };
+    const k = st.tab === 'datapacks' ? 'datapacks' : contentKind(s.type);
+    if (!k) return { ok: false, why: 'Vanilla' };
+    if (st.tab === 'mods' && k !== 'mods') return { ok: false, why: TYPE_LABEL[s.type] };
+    if (st.tab === 'plugins' && k !== 'plugins') return { ok: false, why: TYPE_LABEL[s.type] };
+    if (!(hit.versions || []).includes(s.mc)) return { ok: false, why: `Not for ${s.mc}` };
+    if (st.tab !== 'datapacks' && !LOADERS[s.type].some((l) => (hit.allCategories || hit.categories || []).includes(l))) return { ok: false, why: `Not for ${TYPE_LABEL[s.type]}` };
+    return { ok: true, kind: k };
+  }
+
+  async function install(hit, s, btn, versionId) {
+    const c = compatible(hit, s);
+    if (btn) { btn.disabled = true; btn.textContent = 'Installing…'; }
+    try {
+      trackTask(await post(`/api/servers/${s.id}/content/${c.kind || (st.tab === 'datapacks' ? 'datapacks' : contentKind(s.type))}/install`, { projectId: hit.id, versionId, title: hit.title }), {
+        doneText: false,
+        onDone: (r) => {
+          toast(`Installed ${hit.title}${server ? '' : ` on ${s.name}`}`, { kind: 'ok', detail: r?.installed?.length > 1 ? `Plus ${r.installed.length - 1} required ${r.installed.length === 2 ? 'mod' : 'mods'}.` : null });
+          if (server) { installed.add(hit.id); renderResults(); }
+        },
+      });
+    } catch (e) { fail(e); if (btn) { btn.disabled = false; btn.innerHTML = ic('plus') + 'Install'; } }
+  }
+
+  function installButton(hit) {
+    if (st.tab === 'modpacks') return h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Create server', onclick: (e) => { e.stopPropagation(); go(`#/import/modrinth:${hit.id}`); } });
+    if (server) {
+      if (installed.has(hit.id)) return h('button', { type: 'button', class: 'inst done', disabled: true, html: ic('check') + 'Installed' });
+      const c = compatible(hit, server);
+      if (!c.ok) return h('button', { type: 'button', class: 'inst no', disabled: true, 'data-tip': c.why }, 'Incompatible');
+      const b = h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Install' });
+      b.addEventListener('click', (e) => { e.stopPropagation(); install(hit, server, b); });
+      return b;
+    }
+    const b = h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Install' });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const r = b.getBoundingClientRect();
+      if (!store.servers.length) return toast('Make a server first.', { actions: [{ label: 'New server', primary: true, run: () => go('#/new') }] });
+      menu(r.left, r.bottom + 4, [{ label: 'Install to', header: true }, ...store.servers.map((s) => { const c = compatible(hit, s); return { label: c.ok ? s.name : `${s.name} (${c.why})`, disabled: !c.ok, run: () => install(hit, s, null) }; })]);
+    });
+    return b;
+  }
+
+  function envTag(hit) {
+    const c = hit.clientSide, s = hit.serverSide;
+    const label = s === 'unsupported' ? 'Client' : c === 'unsupported' ? 'Server' : c === 'required' && s === 'required' ? 'Client and server' : 'Client or server';
+    return h('span', { class: 'ctag', html: ic(label === 'Server' ? 'jar' : label === 'Client' ? 'console' : 'globe') }, label);
+  }
+  function tagsFor(hit) {
+    const cats = Object.fromEntries((tagsData?.categories || []).map((c) => [c.name, c.icon]));
+    const lic = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
+    const list = [st.tab !== 'datapacks' ? envTag(hit) : null];
+    const shown = (hit.categories || []).slice(0, 5);
+    for (const c of shown) {
+      const loader = LOADER_COLOR[c];
+      list.push(h('span', { class: 'ctag', style: loader ? { color: loader } : null }, svgImg(loader ? lic[c] : cats[c], loader || '#a9a3d6'), NICE(c)));
+    }
+    if ((hit.categories || []).length > 5) list.push(h('span', { class: 'ctag' }, `+${hit.categories.length - 5}`));
+    return list;
+  }
+
+  function renderResults() {
+    const list = st.hideInstalled ? hits.filter((x) => !installed.has(x.id)) : hits;
+    if (!list.length) { results.replaceChildren(h('div', { class: 'empty' }, h('h3', {}, 'Nothing found'), server && (st.lockVersion || st.lockLoader) ? `Nothing for Minecraft ${server.mc} on ${server.typeLabel} matches.` : 'Try other filters.')); return; }
+    results.replaceChildren(...list.map((hit) => {
+      const card = h('article', { class: 'hit', tabindex: '0' },
+        hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'ico' }, hit.title[0]),
+        h('div', { class: 'mid' }, h('div', { class: 'ttl' }, h('b', {}, hit.title), h('span', {}, `by ${hit.author}`)), h('div', { class: 'desc' }, hit.description), h('div', { class: 'tags' }, tagsFor(hit))),
+        h('div', { class: 'rt' }, installButton(hit),
+          h('div', { class: 'stats' }, h('span', { 'data-tip': 'Downloads', html: ic('download') }, num(hit.downloads)), h('span', { 'data-tip': 'Followers', html: ic('heart') }, num(hit.follows))),
+          h('div', { class: 'stats' }, h('span', { html: ic('clock') }, ago(hit.updated)))));
+      card.addEventListener('click', () => details(hit));
+      card.addEventListener('keydown', (e) => { if (e.key === 'Enter') details(hit); });
+      return card;
+    }));
+  }
+
+  // ---------- project details ----------
+  async function details(hit) {
+    const m = modal({ title: hit.title, wide: true, body: h('div', { class: 'empty' }, 'Loading…') });
+    try {
+      const [p, versions] = await Promise.all([get(`/api/modrinth/project/${hit.id}`), get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: effLoaders().join(','), mc: server && st.lockVersion ? server.mc : '' })}`)]);
+      const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
+      const vrows = versions.slice(0, 30).map((v) => {
+        let act;
+        if (st.tab === 'modpacks') act = h('button', { type: 'button', class: 'btn small', onclick: () => { m.close(); go(`#/import/modrinth:${hit.id}`); } }, 'Create server');
+        else if (server) {
+          const ok = v.game_versions.includes(server.mc) && (st.tab === 'datapacks' || v.loaders.some((l) => LOADERS[server.type].includes(l)));
+          act = h('button', { type: 'button', class: 'btn small' + (ok ? ' primary' : ''), disabled: !ok, onclick: (e) => { m.close(); install(hit, server, null, v.id); } }, ok ? 'Install' : 'Incompatible');
+        } else act = null;
+        return h('div', { class: 'vrow' }, h('b', { class: 'txt' }, v.version_number), h('span', { class: 'muted', style: { fontSize: '12px' } }, `${v.loaders.map(NICE).join(', ')} · ${v.game_versions.slice(-3).join(', ')}${v.game_versions.length > 3 ? '…' : ''}`), h('span', { class: 'muted', style: { fontSize: '12px' } }, new Date(v.date_published).toLocaleDateString()), act);
+      });
+      m.set(hit.title, h('div', { class: 'col', style: { gap: '14px' } },
+        h('div', { class: 'row', style: { gap: '16px', alignItems: 'flex-start' } }, hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', style: { width: '96px', height: '96px', borderRadius: '18px' } }) : null,
+          h('div', { class: 'col grow', style: { gap: '8px' } }, h('span', { class: 'txt' }, p.description), h('div', { class: 'tags row wrap', style: { gap: '6px' } }, tagsFor(hit)),
+            h('div', { class: 'row wrap', style: { gap: '12px', fontWeight: 600 } }, links.map(([l, u]) => h('a', { href: u, target: '_blank', rel: 'noopener' }, l)))),
+          h('div', { class: 'col', style: { alignItems: 'flex-end', gap: '8px' } }, installButton(hit), h('span', { class: 'muted' }, `${num(p.downloads)} downloads`))),
+        p.gallery?.length ? h('div', { class: 'gallery' }, p.gallery.slice(0, 6).map((g) => h('img', { src: g.url, alt: g.title || '', loading: 'lazy' }))) : null,
+        h('h3', { class: 'card-title', style: { margin: '6px 0 0' } }, server && st.lockVersion ? `Versions for ${server.mc}` : 'Versions'),
+        vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.')));
+    } catch (e) { m.set(hit.title, h('div', { class: 'empty' }, e.message)); }
+  }
+
+  const el = h('div', { class: 'browse' },
+    h('div', { class: 'col', style: { gap: '16px' } }, head, pills, searchBox, h('div', { class: 'row wrap', style: { gap: '8px' } }, sortSel, viewSel, pager), results, h('div', { class: 'row' }, pagerBottom)),
+    filters);
+  renderPills(); renderFilters();
+  await loadInstalled();
+  search();
+
+  return {
+    el,
+    focus(sub, arg) {
+      const [tab, q] = (arg || '').split('/');
+      if (tab && TABS[tab] && tabs.includes(tab) && tab !== st.tab) setTab(tab);
+      if (q?.startsWith('q:')) { searchIn.value = decodeURIComponent(q.slice(2)); st.q = searchIn.value; st.page = 1; search(); }
+    },
+  };
+}

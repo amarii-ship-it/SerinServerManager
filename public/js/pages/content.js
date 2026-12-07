@@ -57,7 +57,7 @@ export async function mount(ctx) {
     const shown = items.filter((i) => (!filter.q || i.title.toLowerCase().includes(filter.q) || i.file.toLowerCase().includes(filter.q))
       && (!filter.updates || upBy.has(i.file)) && (!filter.disabled || !i.enabled) && (!filter.unknown || !i.mr));
     if (!items.length) {
-      listBox.replaceChildren(h('div', { class: 'dropzone', style: { margin: '14px' } }, h('h3', { style: { font: '800 18px var(--head)', marginBottom: '6px' } }, `No ${noun[1].toLowerCase()} yet`), `Drop .${kind === 'datapacks' ? 'zip' : 'jar'} files here, or browse Modrinth.`));
+      listBox.replaceChildren(h('div', { class: 'dropzone', style: { margin: '14px' } }, h('h3', { style: { font: '800 18px var(--head)', marginBottom: '6px' } }, `No ${noun[1].toLowerCase()} yet`), `Drop .${kind === 'datapacks' ? 'zip' : 'jar'} files here.`));
       return;
     }
     listBox.replaceChildren(h('div', { class: 'th' }, h('span', {}, 'Project'), h('span', {}, 'Version'), h('span', { style: { textAlign: 'right' } }, 'Actions')),
@@ -146,57 +146,8 @@ export async function mount(ctx) {
     } catch (e) { fail(e); }
   }
 
-  // ---------- Modrinth browser ----------
-  function openBrowse(query = '') {
-    let offset = 0, total = 0, sort = 'relevance';
-    const installedIds = new Set(items.filter((i) => i.mr).map((i) => i.mr.projectId));
-    const q = h('input', { type: 'text', value: query, 'aria-label': 'Search Modrinth' });
-    const sortSel = h('select', { class: 'in', 'aria-label': 'Sort' }, [['relevance', 'Relevance'], ['downloads', 'Downloads'], ['follows', 'Follows'], ['newest', 'Newest'], ['updated', 'Updated']].map(([v, l]) => h('option', { value: v }, l)));
-    const results = h('div', { class: 'results' });
-    const moreBtn = h('button', { type: 'button', class: 'btn', style: { alignSelf: 'center' }, onclick: () => search(true) }, 'Load more');
-    let t;
-    q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => search(false), 300); });
-    sortSel.addEventListener('change', () => { sort = sortSel.value; search(false); });
-    async function search(more) {
-      if (!more) { offset = 0; results.replaceChildren(h('div', { class: 'empty' }, 'Searching…')); }
-      try {
-        const res = await get(`/api/modrinth/search?q=${encodeURIComponent(q.value)}&kind=${mrKind}&loaders=${loaders.join(',')}&mc=${encodeURIComponent(d.mc)}&offset=${offset}&sort=${sort}`);
-        total = res.total;
-        if (!more) results.replaceChildren();
-        for (const hit of res.hits) results.append(resultCard(hit));
-        offset += res.hits.length;
-        if (!results.childElementCount) results.append(h('div', { class: 'empty' }, `No ${noun[1].toLowerCase()} for Minecraft ${d.mc} match.`));
-        moreBtn.classList.toggle('hidden', offset >= total);
-      } catch (e) { results.replaceChildren(h('div', { class: 'empty' }, e.message)); }
-    }
-    function resultCard(hit) {
-      const have = installedIds.has(hit.id);
-      const btn = h('button', { type: 'button', class: 'btn ' + (have ? '' : 'primary'), disabled: have, html: have ? 'Installed' : ic('download') + 'Install' });
-      btn.addEventListener('click', async () => {
-        btn.disabled = true; btn.textContent = 'Installing…';
-        try {
-          trackTask(await post(`/api/servers/${id}/content/${kind}/install`, { projectId: hit.id, title: hit.title }), {
-            doneText: false,
-            onDone: (r) => { btn.textContent = 'Installed'; installedIds.add(hit.id); toast(`Installed ${hit.title}`, { kind: 'ok', detail: r?.installed?.length > 1 ? `Plus ${plural(r.installed.length - 1, 'dependency', 'dependencies')}.`.replace('dependencys', 'dependencies') : null }); load(); },
-          });
-        } catch (e) { btn.disabled = false; btn.innerHTML = ic('download') + 'Install'; fail(e); }
-      });
-      return h('div', { class: 'result' }, projIcon(hit.icon, hit.title),
-        h('div', { class: 'body' }, h('div', { class: 'row wrap', style: { gap: '8px' } }, h('span', { class: 'title' }, hit.title), h('span', { class: 'muted' }, `by ${hit.author}`)), h('div', { class: 'desc' }, hit.description),
-          h('div', { class: 'row wrap', style: { gap: '6px' } }, (hit.categories || []).slice(0, 4).map((c) => h('span', { class: 'tag' }, c)))),
-        h('div', { class: 'side' }, btn, h('span', {}, `${fmtNum(hit.downloads)} downloads`), h('span', {}, `Updated ${ago(hit.updated)}`)));
-    }
-    modal({
-      title: `Add ${noun[1].toLowerCase()}`, wide: true,
-      body: h('div', { class: 'col', style: { gap: '12px' } },
-        h('div', { class: 'row', style: { gap: '8px' } }, h('div', { class: 'search', html: ic('search') }, q), sortSel),
-        h('div', { class: 'muted', style: { fontSize: '13px' } }, `Showing ${noun[1].toLowerCase()} for Minecraft ${d.mc}${loaders.length ? ` on ${d.typeLabel}` : ''}.`),
-        results, moreBtn),
-      onClose: load,
-    });
-    q.focus();
-    search(false);
-  }
+  const browseTab = kind === 'datapacks' ? 'datapacks' : kind;
+  const openBrowse = (query = '') => go(`#/s/${id}/browse/${browseTab}${query ? `/q:${encodeURIComponent(query)}` : ''}`);
 
   // ---------- modpack ----------
   const packBox = h('div', { class: 'col', style: { gap: '16px' } });
@@ -246,7 +197,7 @@ export async function mount(ctx) {
   el.append(
     h('div', { class: 'sec-title', id: 'mods' }, h('div', { class: 'row', style: { gap: '12px' } }, h('h2', {}, noun[1]), countEl), h('div', { class: 'row', style: { gap: '8px' } }, updBtn,
       h('button', { type: 'button', class: 'btn quiet', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile(kind === 'datapacks' ? '.zip,.jar' : '.jar', true); if (f?.length) uploadFiles(f); } }),
-      h('button', { type: 'button', class: 'btn primary', html: ic('plus') + `Add ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))),
+      h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))),
     h('div', { class: 'toolbar' }, searchBox, filterBtn),
     d.status === 'online' ? h('div', { class: 'muted', style: { fontSize: '13px' } }, 'Changes apply after a restart.') : null,
     listBox, packBox);

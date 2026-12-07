@@ -170,6 +170,10 @@ export async function mount(ctx) {
 
   function renderBody() { ({ zip: zipStart, folder: folderStart, modrinth: modrinthStart, mrpack: mrpackStart })[mode](); }
   renderTabs(); renderBody();
+  if (ctx.arg?.startsWith('modrinth:')) {
+    mode = 'modrinth'; renderTabs();
+    get(`/api/modrinth/project/${encodeURIComponent(ctx.arg.slice(9))}`).then((p) => pickPack({ id: p.id, title: p.title, description: p.description, icon: p.icon_url })).catch(fail);
+  }
   const el = h('div', { class: 'page', style: { maxWidth: '1000px' } }, h('div', { class: 'sec-title' }, h('h2', {}, 'Import server')), tabs, body);
   return { el };
 }

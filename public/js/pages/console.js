@@ -22,7 +22,7 @@ export async function mount(ctx) {
   title.addEventListener('dblclick', renameInline);
   const chip = h('span', { class: 'chip' });
   const meta = h('div', { class: 'meta' });
-  const bStart = h('button', { type: 'button', class: 'btn big start', html: ic('play') + 'Start', onclick: () => startServer(id, { onFindMod: (q) => go(`#/s/${id}/mods/browse:${encodeURIComponent(q)}`) }) });
+  const bStart = h('button', { type: 'button', class: 'btn big start', html: ic('play') + 'Start', onclick: () => startServer(id, { onFindMod: (q) => go(`#/s/${id}/browse/${kind || 'datapacks'}/q:${encodeURIComponent(q)}`) }) });
   const bRestart = h('button', { type: 'button', class: 'btn big', html: ic('restart') + 'Restart', onclick: () => post(`/api/servers/${id}/restart`).catch(fail) });
   const bStop = h('button', { type: 'button', class: 'btn big stop', html: ic('stop') + 'Stop', onclick: () => (d.status === 'stopping' ? post(`/api/servers/${id}/kill`) : post(`/api/servers/${id}/stop`)).catch(fail) });
   const addrBtn = h('button', { type: 'button', class: 'btn small quiet addr', 'data-tip': 'Copy address', onclick: () => copy(d.address) });
@@ -194,7 +194,7 @@ export async function mount(ctx) {
     try {
       if (a.action === 'show-console') return showInConsole(is.lines?.[is.lines.length - 1]);
       if (a.action === 'review-updates') return go(`#/s/${id}/mods/updates`);
-      if (a.action === 'start') return startServer(id, { onFindMod: (q) => go(`#/s/${id}/mods/browse:${encodeURIComponent(q)}`) });
+      if (a.action === 'start') return startServer(id, { onFindMod: (q) => go(`#/s/${id}/browse/${kind || 'datapacks'}/q:${encodeURIComponent(q)}`) });
       if (a.action === 'open-file') return go(`#/s/${id}/files/edit:${encodeURIComponent(a.args.path)}`);
       await post(`/api/servers/${id}/fix`, { action: a.action, args: a.args });
       if (a.action === 'raise-memory') { d = await get(`/api/servers/${id}`); renderConfig(); toast('Memory raised. Restart to apply.', { kind: 'ok', actions: d.status === 'online' ? [{ label: 'Restart', primary: true, run: () => post(`/api/servers/${id}/restart`).catch(fail) }] : [] }); }

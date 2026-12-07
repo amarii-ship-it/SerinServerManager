@@ -6,6 +6,7 @@ const PAGES = {
   console: () => import('./pages/console.js'), config: () => import('./pages/console.js'),
   files: () => import('./pages/files.js'),
   datapacks: () => import('./pages/content.js'), mods: () => import('./pages/content.js'), modpack: () => import('./pages/content.js'),
+  browse: () => import('./pages/browse.js'),
   jar: () => import('./pages/jar.js'), players: () => import('./pages/players.js'), backups: () => import('./pages/backups.js'), connect: () => import('./pages/connect.js'),
 };
 const nav = document.getElementById('nav');
@@ -19,7 +20,7 @@ window.serinGo = go;
 function parse() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 's' && p[1]) return { server: p[1], page: p[2] || 'console', arg: p.slice(3).join('/') };
-  return { app: p[0] || 'home' };
+  return { app: p[0] || 'home', arg: p.slice(1).join('/') };
 }
 
 export async function refreshState() {
@@ -44,14 +45,18 @@ async function route() {
       return mount('home', () => import('./pages/create.js'), { home: true });
     }
     if (r.app === 'new') return mount('new', () => import('./pages/create.js'), {});
-    if (r.app === 'import') return mount('import', () => import('./pages/import.js'), {});
+    if (r.app === 'import') return mount('import:' + (r.arg || ''), () => import('./pages/import.js'), { arg: r.arg });
+    if (r.app === 'browse') {
+      if (current?.key === 'browse' && current.page?.focus) return current.page.focus('browse', r.arg);
+      return mount('browse', () => import('./pages/browse.js'), { sub: 'browse', arg: r.arg });
+    }
     if (r.app === 'settings') return mount('settings', () => import('./pages/settings.js'), {});
     return go('#/');
   }
   if (!serverById(r.server)) { await refreshState(); if (!serverById(r.server)) return go('#/'); }
   store.current = r.server;
   localStorage.lastServer = r.server;
-  renderNav(r.page);
+  renderNav(r.page === 'browse' ? (r.arg.startsWith('datapacks') ? 'datapacks' : 'mods') : r.page);
   const loader = PAGES[r.page] || PAGES.console;
   const mk = (await loader()).key;
   const key = `${r.server}:${typeof mk === 'function' ? mk(r.page) : mk || r.page}`;
@@ -119,6 +124,7 @@ function renderNav(active = parse().page) {
     }
   }
   items.push(h('div', { class: 'grow' }));
+  items.push(h('a', { class: 'item' + (parse().app === 'browse' ? ' on' : ''), href: '#/browse' }, icon('compass'), 'Browse'));
   items.push(h('a', { class: 'item' + (parse().app === 'import' ? ' on' : ''), href: '#/import' }, icon('import'), 'Import server'));
   items.push(h('a', { class: 'item' + (parse().app === 'new' ? ' on' : ''), href: '#/new' }, icon('plus'), 'New server'));
   const sys = store.system;

@@ -9,23 +9,42 @@ const { readEntry, extractZip } = require('./zip');
 const API = 'https://api.modrinth.com/v2';
 const q = (o) => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${k}=${encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v))}`).join('&');
 
-/** kind: mod | plugin | datapack | modpack */
-async function search({ query = '', kind = 'mod', loaders = [], mc, offset = 0, limit = 20, sort = 'relevance' }) {
-  const facets = [];
-  if (kind === 'plugin') facets.push(['project_type:plugin']);
-  else facets.push([`project_type:${kind}`]);
-  if (loaders.length && kind !== 'datapack') facets.push(loaders.map((l) => `categories:${l}`));
-  if (mc) facets.push([`versions:${mc}`]);
-  if (kind !== 'datapack') facets.push(['server_side:required', 'server_side:optional']);
-  const d = await fetchJson(`${API}/search?${q({ query, facets, offset: String(offset), limit: String(limit), index: sort })}`);
+/**
+ * kind: mod | plugin | datapack | modpack
+ * versions/loaders: OR within the list. categories: each one must match. env: client and/or server.
+ */
+async function search({ query = '', kind = 'mod', loaders = [], mc, versions = [], categories = [], env = [], offset = 0, limit = 20, sort = 'relevance' }) {
+  const facets = [[`project_type:${kind}`]];
+  if (mc && !versions.length) versions = [mc];
+  if (versions.length) facets.push(versions.map((v) => `versions:${v}`));
+  if (loaders.length) facets.push(loaders.map((l) => `categories:${l}`));
+  for (const c of categories) facets.push([`categories:${c}`]);
+  if (env.includes('server')) facets.push(['server_side:required', 'server_side:optional']);
+  if (env.includes('client')) facets.push(['client_side:required', 'client_side:optional']);
+  const d = await fetchJson(`${API}/search?${q({ query, facets, offset: String(offset), limit: String(Math.min(100, limit)), index: sort })}`);
   return {
     total: d.total_hits,
     hits: d.hits.map((h) => ({
       id: h.project_id, slug: h.slug, title: h.title, author: h.author, description: h.description,
-      icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified,
-      categories: h.display_categories || h.categories, clientSide: h.client_side, serverSide: h.server_side,
+      icon: h.icon_url, downloads: h.downloads, follows: h.follows, updated: h.date_modified, color: h.color,
+      categories: h.display_categories || h.categories, allCategories: h.categories, versions: h.versions,
+      clientSide: h.client_side, serverSide: h.server_side, type: h.project_type,
     })),
   };
+}
+
+let tagCache = null;
+/** Categories (with icons), loaders and game versions, cached for a day. */
+async function tags() {
+  if (tagCache && Date.now() - tagCache.t < 864e5) return tagCache.v;
+  const [categories, loaders, gameVersions] = await Promise.all([fetchJson(`${API}/tag/category`), fetchJson(`${API}/tag/loader`), fetchJson(`${API}/tag/game_version`)]);
+  const v = {
+    categories: categories.filter((c) => ['mod', 'modpack'].includes(c.project_type) && c.header === 'categories').map((c) => ({ name: c.name, type: c.project_type, icon: c.icon })),
+    loaders: loaders.map((l) => ({ name: l.name, icon: l.icon, types: l.supported_project_types })),
+    gameVersions: gameVersions.map((g) => ({ version: g.version, type: g.version_type, major: g.major })),
+  };
+  tagCache = { t: Date.now(), v };
+  return v;
 }
 
 const project = (id) => fetchJson(`${API}/project/${encodeURIComponent(id)}`);
@@ -152,4 +171,4 @@ async function applyMrpack(file, dir, { log = () => {}, onProgress } = {}) {
   return { index, count: total };
 }
 
-module.exports = { search, project, projects, versions, version, bestVersion, identify, latestFor, primaryFile, installWithDeps, readMrpackIndex, packTarget, applyMrpack };
+module.exports = { search, tags, project, projects, versions, version, bestVersion, identify, latestFor, primaryFile, installWithDeps, readMrpackIndex, packTarget, applyMrpack };
