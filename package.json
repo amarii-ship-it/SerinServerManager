@@ -1,7 +1,7 @@
 {
   "name": "serin-server-manager",
   "productName": "Serin Server Manager",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Serin Server Manager: run Minecraft servers on your own PC.",
   "main": "electron/main.js",
   "private": true,
@@ -45,7 +45,8 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Serin Server Manager"
+      "shortcutName": "Serin Server Manager",
+      "artifactName": "Serin-Server-Manager-Setup-${version}.${ext}"
     },
     "mac": {
       "target": [
