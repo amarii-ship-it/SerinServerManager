@@ -23,7 +23,8 @@ export const GRASS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3
 </svg>`;
 
 // Picture logos, used as they are.
-export const PICTURE = { forge: 'img/forge.png', neoforge: 'img/neoforge.png', paper: 'img/paper.svg' };
+export const PICTURE = { forge: 'img/forge.png', neoforge: 'img/neoforge.png', paper: 'img/paper.svg', fabric: 'img/fabric.png', purpur: 'img/purpur.png' };
+const PIXEL = new Set(['neoforge', 'fabric']);
 export const MODRINTH_IMG = 'img/modrinth.png';
 
 /** Data URL for a software logo in its brand color (or a given color). */
@@ -51,7 +52,7 @@ export function softwareTile(type, size = 40) {
     img.src = PICTURE[type]; img.alt = '';
     img.style.width = img.style.height = size + 'px';
     img.style.borderRadius = el.style.borderRadius;
-    if (type === 'neoforge') img.style.imageRendering = 'pixelated';
+    if (PIXEL.has(type)) img.style.imageRendering = 'pixelated';
     el.append(img);
     return el;
   }
@@ -73,7 +74,7 @@ export function softwareGlyph(type, size = 15) {
   img.className = 'soft-glyph';
   img.style.width = img.style.height = size + 'px';
   if (PICTURE[type]) img.style.borderRadius = Math.max(2, Math.round(size * 0.22)) + 'px';
-  if (type === 'neoforge') img.style.imageRendering = 'pixelated';
+  if (PIXEL.has(type)) img.style.imageRendering = 'pixelated';
   return img;
 }
 
