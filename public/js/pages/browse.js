@@ -3,6 +3,7 @@ import { store, get, post, api, h, emptyState, confirmBig, switchEl, plural, men
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
 import { softwareGlyph, modrinthGlyph, logoUrl, PICTURE } from '../software.js';
+import { renderMarkdown } from '../markdown.js';
 import { favButton, loadFavs, onFavs, isFav, toggleFav, favIds } from '../favorites.js';
 
 export const key = (page) => 'browse';
@@ -402,17 +403,17 @@ export async function mount(ctx) {
     try {
       const [p, versions] = await Promise.all([get(`/api/modrinth/project/${hit.id}`), get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: (hit.tab === 'datapacks' ? [] : server && (st.lockLoader || st.tab === 'favorites') ? LOADERS[server.type] : effLoaders(hit.tab)).join(','), mc: server && (st.lockVersion || st.tab === 'favorites') ? server.mc : '' })}`)]);
       const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
-      // Modpacks: Mods (newest version first; any version via View mods) and Versions tabs.
+      // Tabs like Modrinth's: Description, Versions, Gallery; modpacks open on their Mods list.
       const panel = h('div');
-      const tabMods = h('button', { type: 'button', role: 'tab' }, 'Mods');
-      const tabVers = h('button', { type: 'button', role: 'tab' }, 'Versions');
+      const names = [...(hit.tab === 'modpacks' ? [['mods', 'Mods']] : []), ['description', 'Description'], ['versions', 'Versions'], ...(p.gallery?.length ? [['gallery', 'Gallery']] : [])];
+      const tabs = Object.fromEntries(names.map(([k, l]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => showTab(k, k === 'mods' ? versions[0] : null) }, l)]));
       function showTab(which, v) {
-        tabMods.classList.toggle('on', which === 'mods'); tabVers.classList.toggle('on', which === 'versions');
+        for (const [k, b] of Object.entries(tabs)) b.classList.toggle('on', k === which);
         if (which === 'mods') { if (v) packMods(panel, v); else panel.replaceChildren(h('div', { class: 'muted' }, 'No versions.')); }
+        else if (which === 'description') panel.replaceChildren(p.body ? renderMarkdown(p.body) : h('div', { class: 'muted' }, p.description));
+        else if (which === 'gallery') panel.replaceChildren(h('div', { class: 'gallery big' }, p.gallery.map((g) => h('figure', {}, h('img', { src: g.url, alt: g.title || '', loading: 'lazy' }), g.title ? h('figcaption', { class: 'muted' }, g.title) : null))));
         else panel.replaceChildren(vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.'));
       }
-      tabMods.addEventListener('click', () => showTab('mods', versions[0]));
-      tabVers.addEventListener('click', () => showTab('versions'));
       const vrows = versions.slice(0, 30).map((v) => {
         let act;
         const modsBtn = hit.tab === 'modpacks' ? h('button', { type: 'button', class: 'btn small quiet', onclick: () => showTab('mods', v) }, 'View mods') : null;
@@ -426,15 +427,19 @@ export async function mount(ctx) {
         } else act = null;
         return h('div', { class: 'vrow' }, h('b', { class: 'txt' }, v.version_number), h('span', { class: 'muted', style: { fontSize: '12px' } }, `${v.loaders.map(NICE).join(', ')} · ${v.game_versions.slice(-3).join(', ')}${v.game_versions.length > 3 ? '…' : ''}`), h('span', { class: 'muted', style: { fontSize: '12px' } }, new Date(v.date_published).toLocaleDateString()), h('div', { class: 'row', style: { gap: '6px', justifyContent: 'flex-end' } }, modsBtn, act));
       });
-      m.set(hit.title, h('div', { class: 'col', style: { gap: '14px' } },
-        h('div', { class: 'row', style: { gap: '16px', alignItems: 'flex-start' } }, hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', style: { width: '96px', height: '96px', borderRadius: '18px' } }) : null,
-          h('div', { class: 'col grow', style: { gap: '8px' } }, h('span', { class: 'txt' }, p.description), h('div', { class: 'tags row wrap', style: { gap: '6px' } }, tagsFor(hit)),
-            h('div', { class: 'row wrap', style: { gap: '12px', fontWeight: 600 } }, links.map(([l, u]) => h('a', { href: u, target: '_blank', rel: 'noopener' }, l)))),
-          h('div', { class: 'col', style: { alignItems: 'flex-end', gap: '8px' } }, h('div', { class: 'row', style: { gap: '8px' } }, favButton(hit), installButton(hit)), h('span', { class: 'muted' }, `${num(p.downloads)} downloads`))),
-        p.gallery?.length ? h('div', { class: 'gallery' }, p.gallery.slice(0, 6).map((g) => h('img', { src: g.url, alt: g.title || '', loading: 'lazy' }))) : null,
-        hit.tab === 'modpacks' ? h('div', { class: 'pills', role: 'tablist', style: { marginTop: '6px' } }, tabMods, tabVers) : h('h3', { class: 'card-title', style: { margin: '6px 0 0' } }, server && st.lockVersion ? `Versions for ${server.mc}` : 'Versions'),
-        hit.tab === 'modpacks' ? panel : (vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.'))));
-      if (hit.tab === 'modpacks') showTab('mods', versions[0]);
+      m.set('', h('div', { class: 'col', style: { gap: '14px' } },
+        h('div', { class: 'row', style: { gap: '18px', alignItems: 'flex-start' } }, (p.icon_url || hit.icon) ? h('img', { class: 'ico', src: p.icon_url || hit.icon, alt: '', style: { width: '104px', height: '104px', borderRadius: '20px' } }) : null,
+          h('div', { class: 'col grow', style: { gap: '8px' } },
+            h('a', { class: 'pd-title', href: `https://modrinth.com/${p.project_type}/${p.slug}`, target: '_blank', rel: 'noopener', 'data-tip': 'Open on Modrinth' }, p.title),
+            h('span', { class: 'txt', style: { fontSize: '15px' } }, p.description),
+            h('div', { class: 'row wrap', style: { gap: '14px', color: 'var(--dim)', fontWeight: 600 } },
+              h('span', { class: 'row', style: { gap: '5px' }, html: ic('download') + `${num(p.downloads)} downloads` }), h('span', { class: 'row', style: { gap: '5px' }, html: ic('heart') + `${num(p.followers)} followers` }),
+              ...(p.categories || []).map((c) => h('span', { class: 'ctag' }, NICE(c)))),
+            h('div', { class: 'row wrap', style: { gap: '12px', fontWeight: 600 } }, links.filter(([l]) => l !== 'Modrinth').map(([l, u]) => h('a', { href: u, target: '_blank', rel: 'noopener' }, l)))),
+          h('div', { class: 'row', style: { gap: '8px' } }, favButton(hit), installButton(hit))),
+        h('div', { class: 'pills', role: 'tablist', style: { marginTop: '4px' } }, Object.values(tabs)),
+        panel));
+      showTab(hit.tab === 'modpacks' ? 'mods' : 'description', versions[0]);
     } catch (e) { m.set(hit.title, h('div', { class: 'empty' }, e.message)); }
   }
 

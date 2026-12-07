@@ -463,3 +463,22 @@ body:has(#app.blurred) #powerbar{filter:blur(14px);pointer-events:none}
 .pills{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
 .pills button{white-space:nowrap;flex:none}
 .modrow:hover{background:rgba(255,255,255,.04)}
+
+/* project details: Modrinth-style header and description */
+.pd-title{font:800 28px/1.15 var(--head);color:var(--text)}
+.pd-title:hover{color:var(--accent-hi);text-decoration:underline}
+.md{color:var(--text2);font-size:15px;line-height:1.6;overflow-wrap:anywhere}
+.md h1,.md h2,.md h3,.md h4{color:var(--text);margin:18px 0 8px}
+.md h1{font-size:26px}.md h2{font-size:21px}.md h3{font-size:17px}
+.md p{margin:8px 0}.md ul,.md ol{margin:8px 0;padding-left:24px}
+.md img{max-width:100%;height:auto;border-radius:8px}
+.md a{color:var(--accent-hi)}
+.md code{font:13px var(--mono);background:var(--console);padding:1px 5px;border-radius:5px}
+.md pre{background:var(--console);padding:10px 12px;border-radius:10px;overflow:auto}
+.md pre code{padding:0;background:none}
+.md blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--line);color:var(--dim)}
+.md hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+.md table{border-collapse:collapse}.md td,.md th{border:1px solid var(--line);padding:4px 8px}
+.md .md-center,.md-center{text-align:center}
+.gallery.big{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.gallery.big figure{margin:0}.gallery.big img{width:100%;border-radius:10px}
