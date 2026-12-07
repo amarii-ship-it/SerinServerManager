@@ -1,6 +1,7 @@
 // Console page: header, live console, problems, players, performance, then Config below it.
 import { store, get, post, api, h, icon, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
+import { softwareTile, softwareGlyph } from '../software.js';
 import { startServer } from '../startcheck.js';
 
 export const key = 'console';
@@ -38,14 +39,14 @@ export async function mount(ctx) {
   function renderHeader() {
     iconBtn.innerHTML = '';
     if (d.hasIcon) iconBtn.append(h('img', { src: `/api/servers/${id}/icon?v=${Date.now()}`, alt: '' }));
-    else iconBtn.innerHTML = `<svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true" style="fill:#d9f3f1">${raw.cube}</svg>`;
+    else { iconBtn.style.background = 'transparent'; iconBtn.append(softwareTile(d.type, 68)); }
     iconBtn.append(h('span', { class: 'pen', html: `<svg viewBox="0 0 24 24">${raw.pencil}</svg>` }));
     title.textContent = d.name;
     const st = d.status;
     const label = { online: 'Online', offline: 'Offline', starting: 'Starting', stopping: 'Stopping', crashed: 'Crashed' }[st] || st;
     chip.className = `chip ${st}`;
     chip.replaceChildren(h('span', { class: 'dot' }), st === 'online' && d.startedAt ? `${label} · ${duration(Date.now() - d.startedAt)}` : label);
-    meta.replaceChildren(...[`${TYPE_LABEL[d.type]}${d.loader && d.type !== 'paper' && d.type !== 'purpur' ? ' ' + d.loader : ''}`, `Minecraft ${d.mc}`, modCount != null && kind ? plural(modCount, kind === 'plugins' ? 'plugin' : 'mod') : null].filter(Boolean).flatMap((t, i) => (i ? [h('span', { class: 's' }, '•'), h('span', {}, t)] : [h('span', {}, t)])));
+    meta.replaceChildren(softwareGlyph(d.type, 15), ...[`${TYPE_LABEL[d.type]}${d.loader && d.type !== 'paper' && d.type !== 'purpur' ? ' ' + d.loader : ''}`, `Minecraft ${d.mc}`, modCount != null && kind ? plural(modCount, kind === 'plugins' ? 'plugin' : 'mod') : null].filter(Boolean).flatMap((t, i) => (i ? [h('span', { class: 's' }, '•'), h('span', {}, t)] : [h('span', {}, t)])));
     const live = st === 'online' || st === 'starting';
     bStart.disabled = live || st === 'stopping';
     bRestart.disabled = !live;

@@ -1,6 +1,7 @@
 // Boot, routing and the side navigation.
-import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast } from './core.js';
+import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover } from './core.js';
 import { ic, logo, warnIcon } from './icons.js';
+import { softwareTile, softwareGlyph, SOFTWARE } from './software.js';
 
 const PAGES = {
   console: () => import('./pages/console.js'), config: () => import('./pages/console.js'),
@@ -93,11 +94,14 @@ function statusLabel(s) {
   return { online: 'Online', offline: 'Offline', starting: 'Starting', stopping: 'Stopping', crashed: 'Crashed', installing: 'Installing' }[s] || s;
 }
 
-export function serverIcon(s, size = 22) {
-  const box = h('span', { class: 'sv-icon' });
-  if (s?.hasIcon) box.append(h('img', { src: `/api/servers/${s.id}/icon?v=${s.iconV || 0}`, alt: '' }));
-  else box.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" style="fill:#d9f3f1">${ic('cube').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`;
-  return box;
+/** Server icon: its own picture with a software badge, or the software logo tile. */
+export function serverIcon(s, size = 38) {
+  const wrap = h('span', { class: 'sv-wrap' });
+  if (s?.hasIcon) {
+    wrap.append(h('img', { src: `/api/servers/${s.id}/icon?v=${s.iconV || 0}`, alt: '', style: { width: size + 'px', height: size + 'px', borderRadius: Math.round(size * 0.26) + 'px', imageRendering: 'pixelated', display: 'block' } }));
+    if (SOFTWARE[s.type]) wrap.append(h('span', { class: 'sv-badge' }, softwareGlyph(s.type, Math.max(12, Math.round(size * 0.34)))));
+  } else wrap.append(softwareTile(s?.type || 'vanilla', size));
+  return wrap;
 }
 
 function renderNav(active = parse().page) {
@@ -105,7 +109,7 @@ function renderNav(active = parse().page) {
   const items = [];
   items.push(h('div', { class: 'brand', html: logo(30, 44) + '<span>Serin Manager</span>' }));
   const sw = h('button', { type: 'button', class: 'switcher', 'aria-haspopup': 'menu', onclick: (e) => openSwitcher(e.currentTarget) },
-    s ? serverIcon(s) : h('span', { class: 'sv-icon', html: ic('plus') }),
+    s ? serverIcon(s, 38) : h('span', { class: 'sv-icon', html: ic('plus') }),
     h('span', { class: 'n' }, h('b', {}, s ? s.name : store.servers.length ? 'Choose a server' : 'No servers yet'), s ? h('span', { class: `status-text st-${s.status}` }, '● ' + statusLabel(s.status)) : null),
     s?.issues ? h('span', { html: warnIcon() }) : null,
     icon('down'));
@@ -135,9 +139,17 @@ function renderNav(active = parse().page) {
   nav.replaceChildren(...items);
 }
 
+const DOT = { online: 'var(--ok)', starting: 'var(--warn)', stopping: 'var(--warn)', crashed: 'var(--err)', offline: '#4b437f' };
 function openSwitcher(btn) {
-  const list = store.servers.map((s) => ({ label: `${s.name}  ·  ${statusLabel(s.status)}`, run: () => go(`#/s/${s.id}/console`) }));
-  menuFrom(btn, [...(list.length ? [{ label: 'Servers', header: true }, ...list, '-'] : []), { label: 'New server', icon: 'plus', run: () => go('#/new') }, { label: 'Import server', icon: 'import', run: () => go('#/import') }]);
+  const rows = store.servers.map((s) => h('button', { type: 'button', class: 'srow' + (s.id === store.current ? ' on' : ''), onclick: () => go(`#/s/${s.id}/console`) },
+    serverIcon(s, 36),
+    h('span', { class: 'col grow', style: { minWidth: 0 } }, h('b', { style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, s.name), h('span', { class: 'meta' }, softwareGlyph(s.type, 13), `${SOFTWARE[s.type]?.label || s.type} ${s.mc}`)),
+    h('span', { class: 'dot', 'data-tip': statusLabel(s.status), style: { background: DOT[s.status] || DOT.offline } })));
+  popover(btn, [
+    ...rows, rows.length ? h('hr') : null,
+    h('button', { type: 'button', class: 'srow', onclick: () => go('#/new') }, h('span', { class: 'sv-icon', style: { width: '36px', height: '36px', background: 'var(--grad)' }, html: ic('plus') }), h('b', {}, 'New server')),
+    h('button', { type: 'button', class: 'srow', onclick: () => go('#/import') }, h('span', { class: 'sv-icon', style: { width: '36px', height: '36px', background: 'var(--grad)' }, html: ic('import') }), h('b', {}, 'Import server')),
+  ]);
 }
 
 // ---------- events ----------

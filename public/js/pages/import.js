@@ -1,6 +1,7 @@
 // Import a server: from a host's .zip, a folder on this PC, a Modrinth modpack or a .mrpack file.
 import { get, post, h, switchEl, fail, trackTask, upload, pickFile, plural, TYPE_LABEL } from '../core.js';
 import { ic } from '../icons.js';
+import { softwareGlyph } from '../software.js';
 import { memoryField, eulaField } from './create.js';
 
 export const key = 'import';
@@ -10,8 +11,8 @@ export async function mount(ctx) {
   let mode = 'zip';
   const body = h('div', { class: 'col', style: { gap: '16px' } });
   const tabs = h('div', { class: 'types', style: { gridTemplateColumns: 'repeat(4,minmax(0,1fr))' } });
-  const MODES = [['zip', 'From a host', 'Server files as a .zip'], ['folder', 'Folder on this PC', 'An existing server folder'], ['modrinth', 'Modrinth modpack', 'Search and install'], ['mrpack', '.mrpack file', 'A modpack file']];
-  function renderTabs() { tabs.replaceChildren(...MODES.map(([k, t, s]) => h('button', { type: 'button', class: 'type' + (mode === k ? ' on' : ''), onclick: () => { mode = k; renderTabs(); renderBody(); } }, h('b', {}, t), h('span', {}, s)))); }
+  const MODES = [['zip', 'From a host', 'Server files as a .zip', 'zip'], ['folder', 'Folder on this PC', 'An existing server folder', 'folder'], ['modrinth', 'Modrinth modpack', 'Search and install', 'compass'], ['mrpack', '.mrpack file', 'A modpack file', 'cube']];
+  function renderTabs() { tabs.replaceChildren(...MODES.map(([k, t, s, i]) => h('button', { type: 'button', class: 'type' + (mode === k ? ' on' : ''), onclick: () => { mode = k; renderTabs(); renderBody(); } }, h('span', { class: 'em-ic', style: { margin: 0, width: '40px', height: '40px', flex: '0 0 auto' }, html: ic(i) }), h('span', { class: 'tx' }, h('b', {}, t), h('span', {}, s))))); }
 
   const done = async (r, name) => { await refreshState(); go(`#/s/${r.id}/console`); };
 
@@ -21,6 +22,7 @@ export async function mount(ctx) {
     const typeSel = h('select', { class: 'in', 'aria-label': 'Software' }, Object.entries(TYPE_LABEL).map(([k, l]) => h('option', { value: k, selected: k === type }, l)));
     const verSel = h('select', { class: 'in', 'aria-label': 'Minecraft version' });
     const loaderSel = h('select', { class: 'in', 'aria-label': 'Loader version' });
+    const glyphBox = h('span', { style: { display: 'grid' } }, softwareGlyph(type, 20));
     const loaderRow = h('div', { class: 'check' }, h('span', { class: 'k' }, 'Loader'), loaderSel);
     const go2 = h('button', { type: 'button', class: 'btn primary big', disabled: true }, 'Import server');
     const nameIn = h('input', { class: 'in', value: name, 'aria-label': 'Server name' });
@@ -41,7 +43,7 @@ export async function mount(ctx) {
       if (!ls.some((l) => l.id === loader)) loader = (ls.find((l) => l.stable) || ls[0])?.id || loader;
       loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id)));
     }
-    typeSel.addEventListener('change', () => { type = typeSel.value; loadVers(); });
+    typeSel.addEventListener('change', () => { type = typeSel.value; glyphBox.replaceChildren(softwareGlyph(type, 20)); loadVers(); });
     verSel.addEventListener('change', () => { mc = verSel.value; loadLoaders(); ready(); });
     loaderSel.addEventListener('change', () => { loader = loaderSel.value; });
     nameIn.addEventListener('input', () => { name = nameIn.value; ready(); });
@@ -52,7 +54,7 @@ export async function mount(ctx) {
     body.replaceChildren(
       h('section', { class: 'card col', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Found'),
         h('div', { class: 'checklist' },
-          h('div', { class: 'check' }, okCheck(!!found.type), h('span', { class: 'k' }, 'Software'), typeSel),
+          h('div', { class: 'check' }, okCheck(!!found.type), h('span', { class: 'k' }, 'Software'), glyphBox, typeSel),
           h('div', { class: 'check' }, okCheck(!!found.mc), h('span', { class: 'k' }, 'Minecraft'), verSel),
           loaderRow,
           h('div', { class: 'check' }, okCheck(!!found.world), h('span', { class: 'k' }, 'World'), h('span', { class: 'v' }, found.world || 'None. A new one is made.')),
@@ -93,7 +95,7 @@ export async function mount(ctx) {
     go2.addEventListener('click', async () => { go2.disabled = true; try { trackTask(await post('/api/modpack', { uploadId, name: name.trim(), memoryMb, eula }), { doneText: `${name.trim()} is ready`, onDone: done }); } catch (e) { fail(e); go2.disabled = false; } });
     body.replaceChildren(
       h('section', { class: 'card col', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, found.name || 'Modpack'),
-        h('div', { class: 'checklist' }, h('div', { class: 'check' }, h('span', { class: 'k' }, 'Software'), h('span', { class: 'v' }, `${TYPE_LABEL[found.type]} ${found.loader || ''}`)), h('div', { class: 'check' }, h('span', { class: 'k' }, 'Minecraft'), h('span', { class: 'v' }, found.mc)), h('div', { class: 'check' }, h('span', { class: 'k' }, 'Files'), h('span', { class: 'v' }, String(found.mods))))),
+        h('div', { class: 'checklist' }, h('div', { class: 'check' }, h('span', { class: 'k' }, 'Software'), softwareGlyph(found.type, 20), h('span', { class: 'v' }, `${TYPE_LABEL[found.type]} ${found.loader || ''}`)), h('div', { class: 'check' }, h('span', { class: 'k' }, 'Minecraft'), h('span', { class: 'v' }, found.mc)), h('div', { class: 'check' }, h('span', { class: 'k' }, 'Files'), h('span', { class: 'v' }, String(found.mods))))),
       h('section', { class: 'card col', style: { gap: '16px' } }, h('div', { class: 'field' }, h('label', {}, 'Name'), nameIn), memoryField(found.mods > 150 ? 8 : 6, (mb) => { memoryMb = mb; }), eulaField((on) => { eula = on; ready(); })),
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, go2));
   }

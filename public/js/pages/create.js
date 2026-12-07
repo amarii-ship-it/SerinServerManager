@@ -1,5 +1,6 @@
 // Home (no servers yet) and the New server wizard.
 import { store, get, post, h, switchEl, fail, trackTask, TYPE_LABEL } from '../core.js';
+import { softwareTile, GRASS_SVG } from '../software.js';
 import { ic, logo } from '../icons.js';
 
 export const key = 'create';
@@ -26,10 +27,11 @@ export async function mount(ctx) {
       h('div', { class: 'col', style: { alignItems: 'center', gap: '14px', textAlign: 'center' } },
         h('div', { html: logo(48, 70) }),
         h('h1', { style: { font: '900 34px var(--head)' } }, 'Serin Manager'),
-        h('p', { class: 'muted', style: { margin: 0 } }, 'Minecraft servers on this PC.')),
+        h('p', { class: 'muted', style: { margin: 0 } }, 'Minecraft servers on this PC.'),
+        h('div', { class: 'soft-strip', style: { marginTop: '10px' } }, ['vanilla', 'paper', 'purpur', 'fabric', 'forge', 'neoforge'].map((t) => softwareTile(t, 40)))),
       h('div', { class: 'types', style: { gridTemplateColumns: 'repeat(2,minmax(0,1fr))', marginTop: '24px' } },
-        h('a', { class: 'type', href: '#/new', style: { color: 'inherit' } }, h('b', {}, 'New server'), h('span', {}, 'Vanilla, Paper, Fabric, Forge or NeoForge')),
-        h('a', { class: 'type', href: '#/import', style: { color: 'inherit' } }, h('b', {}, 'Import server'), h('span', {}, 'From a host, a folder or a Modrinth modpack'))));
+        h('a', { class: 'type', href: '#/new', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('plus') }), h('span', { class: 'tx' }, h('b', {}, 'New server'), h('span', {}, 'Vanilla, Paper, Fabric, Forge or NeoForge'))),
+        h('a', { class: 'type', href: '#/import', style: { color: 'inherit' } }, h('span', { class: 'em-ic', style: { margin: 0, width: '44px', height: '44px' }, html: ic('import') }), h('span', { class: 'tx' }, h('b', {}, 'Import server'), h('span', {}, 'From a host, a folder or a Modrinth modpack')))));
     return { el };
   }
 
@@ -45,7 +47,7 @@ export async function mount(ctx) {
   nameIn.addEventListener('input', () => { name = nameIn.value; ok(); });
 
   function renderTypes() {
-    types.replaceChildren(...Object.keys(TYPE_LABEL).map((t) => h('button', { type: 'button', class: 'type' + (t === type ? ' on' : ''), onclick: () => { type = t; renderTypes(); renderMem(); loadVersions(); } }, h('b', {}, TYPE_LABEL[t]), h('span', {}, HINTS[t]))));
+    types.replaceChildren(...Object.keys(TYPE_LABEL).map((t) => h('button', { type: 'button', class: 'type' + (t === type ? ' on' : ''), onclick: () => { type = t; renderTypes(); renderMem(); loadVersions(); } }, softwareTile(t, 44), h('span', { class: 'tx' }, h('b', {}, TYPE_LABEL[t]), h('span', {}, HINTS[t])))));
   }
   function renderMem() { memBox.replaceChildren(memoryField(DEFAULT_GB[type], (mb) => { memoryMb = mb; })); }
   async function loadVersions() {

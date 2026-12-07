@@ -7,17 +7,17 @@ export const key = 'connect';
 export async function mount(ctx) {
   const { id } = ctx;
   const c = await get(`/api/servers/${id}/connect`);
-  const addr = (label, value, note) => h('section', { class: 'card addr-card', style: { flex: '1 1 280px' } },
-    h('span', { class: 'muted', style: { fontWeight: 600 } }, label),
+  const addr = (label, value, note, icoName) => h('section', { class: 'card addr-card', style: { flex: '1 1 280px' } },
+    h('div', { class: 'row', style: { gap: '12px' } }, h('span', { class: 'ic', html: ic(icoName) }), h('span', { class: 'muted', style: { fontWeight: 600 } }, label)),
     h('div', { class: 'row', style: { gap: '10px' } }, h('span', { class: 'big' }, value), h('button', { type: 'button', class: 'btn small', 'data-tip': 'Copy', 'aria-label': 'Copy', html: ic('copy'), onclick: () => copy(value) })),
     note ? h('span', { class: 'muted', style: { fontSize: '13px' } }, note) : null);
   const port = c.port === 25565 ? '' : `:${c.port}`;
   const el = h('div', { class: 'page' },
     h('div', { class: 'sec-title' }, h('h2', {}, 'Connect')),
     h('div', { class: 'cols' },
-      addr('This PC', `localhost${port}`),
-      addr('Same Wi-Fi', `${c.lan}${port}`),
-      addr('Over the internet', c.publicIp ? `${c.publicIp}${port}` : 'Offline', 'Works after one of the setups below.')),
+      addr('This PC', `localhost${port}`, null, 'monitor'),
+      addr('Same Wi-Fi', `${c.lan}${port}`, null, 'wifi'),
+      addr('Over the internet', c.publicIp ? `${c.publicIp}${port}` : 'Offline', 'Works after one of the setups below.', 'globe')),
     h('div', { class: 'cols' },
       h('section', { class: 'card col', style: { flex: '1 1 380px', gap: '10px' } },
         h('h3', { class: 'card-title' }, 'Option 1: playit.gg'),

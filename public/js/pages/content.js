@@ -1,5 +1,5 @@
 // Mods / Plugins / Datapacks page, the Modpack section, the Modrinth browser and the update list.
-import { get, post, api, h, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
+import { get, post, api, h, emptyState, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
 import { ic, raw } from '../icons.js';
 
 export const key = (page) => (page === 'datapacks' ? 'datapacks' : 'content');
@@ -23,7 +23,7 @@ export async function mount(ctx) {
 
   if (!kind) {
     el.append(h('div', { class: 'sec-title' }, h('h2', {}, 'Mods')),
-      h('section', { class: 'card empty' }, h('h3', {}, 'Vanilla servers don\'t run mods'), h('p', {}, 'Switch to Fabric, NeoForge or Forge for mods, or Paper for plugins.'), h('a', { class: 'btn primary', href: `#/s/${id}/jar` }, 'Change server software')));
+      h('section', { class: 'card' }, emptyState('mods', 'Vanilla servers don\'t run mods', 'Switch to Fabric, NeoForge or Forge for mods, or Paper for plugins.', h('a', { class: 'btn primary', href: `#/s/${id}/jar` }, 'Change server software'))));
     return { el };
   }
 
@@ -57,7 +57,7 @@ export async function mount(ctx) {
     const shown = items.filter((i) => (!filter.q || i.title.toLowerCase().includes(filter.q) || i.file.toLowerCase().includes(filter.q))
       && (!filter.updates || upBy.has(i.file)) && (!filter.disabled || !i.enabled) && (!filter.unknown || !i.mr));
     if (!items.length) {
-      listBox.replaceChildren(h('div', { class: 'dropzone', style: { margin: '14px' } }, h('h3', { style: { font: '800 18px var(--head)', marginBottom: '6px' } }, `No ${noun[1].toLowerCase()} yet`), `Drop .${kind === 'datapacks' ? 'zip' : 'jar'} files here.`));
+      listBox.replaceChildren(h('div', { class: 'dropzone', style: { margin: '14px' } }, emptyState(kind === 'datapacks' ? 'datapack' : 'mods', `No ${noun[1].toLowerCase()} yet`, `Drop .${kind === 'datapacks' ? 'zip' : 'jar'} files here.`, h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))));
       return;
     }
     listBox.replaceChildren(h('div', { class: 'th' }, h('span', {}, 'Project'), h('span', {}, 'Version'), h('span', { style: { textAlign: 'right' } }, 'Actions')),

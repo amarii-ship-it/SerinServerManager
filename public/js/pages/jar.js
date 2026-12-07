@@ -1,5 +1,6 @@
 // Server JAR: which server software and version runs, and switching it.
 import { get, post, h, switchEl, toast, fail, trackTask, TYPE_LABEL } from '../core.js';
+import { softwareTile, GRASS_SVG } from '../software.js';
 import { ic } from '../icons.js';
 
 export const key = 'jar';
@@ -18,7 +19,7 @@ export async function mount(ctx) {
   const warn = h('div', { class: 'muted', style: { fontSize: '13px' } });
 
   function renderTypes() {
-    types.replaceChildren(...Object.keys(TYPE_LABEL).map((t) => h('button', { type: 'button', class: 'type' + (t === type ? ' on' : ''), onclick: () => { type = t; renderTypes(); loadVersions(); } }, h('b', {}, TYPE_LABEL[t]), h('span', {}, HINTS[t]))));
+    types.replaceChildren(...Object.keys(TYPE_LABEL).map((t) => h('button', { type: 'button', class: 'type' + (t === type ? ' on' : ''), onclick: () => { type = t; renderTypes(); loadVersions(); } }, softwareTile(t, 44), h('span', { class: 'tx' }, h('b', {}, TYPE_LABEL[t]), h('span', {}, HINTS[t])))));
   }
   async function loadVersions() {
     verSel.replaceChildren(h('option', {}, 'Loading…'));
@@ -61,6 +62,7 @@ export async function mount(ctx) {
   el.append(
     h('div', { class: 'sec-title' }, h('h2', {}, 'Server JAR')),
     h('section', { class: 'card row wrap', style: { gap: '24px' } },
+      softwareTile(d.type, 56),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Software'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, `${d.typeLabel}${d.loader ? ' ' + d.loader : ''}`)),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Minecraft'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.mc)),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Java'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.javaPath ? 'Custom' : `Java ${d.javaMajor}`))),

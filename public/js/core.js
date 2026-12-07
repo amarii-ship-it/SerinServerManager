@@ -66,6 +66,26 @@ export function h(tag, attrs = {}, ...kids) {
 export const icon = (name, cls) => { const t = document.createElement('template'); t.innerHTML = ic(name, cls); return t.content.firstChild; };
 export const frag = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content; };
 
+/** Empty state with an icon in a soft circle. */
+export function emptyState(iconName, title, text, action) {
+  return h('div', { class: 'empty' }, h('div', { class: 'em-ic', html: ic(iconName) }), title ? h('h3', {}, title) : null, text ? h('div', {}, text) : null, action ? h('div', { style: { marginTop: '14px' } }, action) : null);
+}
+
+/** Floating panel anchored under an element; closes on outside click. */
+export function popover(anchor, content) {
+  closeMenu();
+  const el = h('div', { class: 'pop', role: 'menu' }, content);
+  document.body.append(el);
+  const r = anchor.getBoundingClientRect();
+  el.style.left = Math.min(r.left, window.innerWidth - el.offsetWidth - 8) + 'px';
+  el.style.top = Math.min(r.bottom + 6, window.innerHeight - el.offsetHeight - 8) + 'px';
+  const close = () => { el.remove(); document.removeEventListener('mousedown', out); };
+  const out = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener('mousedown', out));
+  el.addEventListener('click', (e) => { if (e.target.closest('button')) close(); });
+  return { el, close };
+}
+
 export function switchEl(checked, onChange, label) {
   const input = h('input', { type: 'checkbox', 'aria-label': label || null });
   input.checked = !!checked;

@@ -1,5 +1,5 @@
 // Backups: create, restore, download, delete, schedule.
-import { get, post, api, h, switchEl, bytes, when, toast, fail, trackTask, twoClick } from '../core.js';
+import { get, post, api, h, emptyState, switchEl, bytes, when, toast, fail, trackTask, twoClick } from '../core.js';
 import { ic } from '../icons.js';
 
 export const key = 'backups';
@@ -21,7 +21,7 @@ export async function mount(ctx) {
         const del = twoClick(h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Delete', html: ic('trash') }), 'Click again', async () => { try { await api('DELETE', `/api/servers/${id}/backups/${encodeURIComponent(b.file)}`); load(); } catch (e) { fail(e); } });
         return h('div', { class: 'list-row' }, h('span', { html: ic('backup'), style: { color: 'var(--accent)', display: 'grid' } }), h('div', { class: 'col grow' }, h('b', { class: 'txt' }, when(b.at)), h('span', { class: 'muted', style: { fontSize: '12px' } }, bytes(b.size))), b.auto ? h('span', { class: 'tag' }, 'Automatic') : null,
           h('a', { class: 'btn small ghost', href: `/api/servers/${id}/backups/${encodeURIComponent(b.file)}/download`, 'data-tip': 'Download', 'aria-label': 'Download', html: ic('download') }), restore, del);
-      }) : h('div', { class: 'muted', style: { padding: '6px 4px' } }, 'No backups yet.'));
+      }) : emptyState('backup', 'No backups yet'));
   }
   const patch = async (b) => { try { d = { ...d, ...(await api('PATCH', `/api/servers/${id}`, b)) }; } catch (e) { fail(e); } };
   const every = h('select', { class: 'in', 'aria-label': 'Every' }, [1, 2, 3, 6, 12, 24].map((n) => h('option', { value: n, selected: (d.backupEveryHours || 6) === n }, n === 1 ? 'Every hour' : `Every ${n} hours`)));

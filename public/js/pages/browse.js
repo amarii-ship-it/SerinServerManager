@@ -1,7 +1,8 @@
 // Browse: a Modrinth catalog. Open browsing, or locked to one server's Minecraft version and loader.
-import { store, get, post, h, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
+import { store, get, post, h, emptyState, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
+import { softwareGlyph } from '../software.js';
 
 export const key = (page) => 'browse';
 
@@ -16,6 +17,7 @@ const svgImg = (svg, color = '#a9a3d6') => {
   if (!svg) return null;
   let s = svg.replace(/currentColor/g, color);
   if (!/xmlns=/.test(s)) s = s.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (/xlink:/.test(s) && !/xmlns:xlink=/.test(s)) s = s.replace('<svg', '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
   return h('img', { alt: '', src: 'data:image/svg+xml,' + encodeURIComponent(s) });
 };
 
@@ -36,8 +38,8 @@ export async function mount(ctx) {
   const head = server
     ? h('div', { class: 'bhead' },
       h('button', { type: 'button', class: 'back', 'aria-label': 'Back', html: `<svg viewBox="0 0 24 24">${raw.left}</svg>`, onclick: () => go(`#/s/${id}/${st.tab === 'datapacks' ? 'datapacks' : 'mods'}`) }),
-      serverIcon(server, 30),
-      h('div', { class: 'col' }, h('h1', {}, server.name), h('div', { class: 'sub' }, h('span', {}, 'Installing content'), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, `Minecraft ${server.mc}`), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, server.typeLabel))))
+      serverIcon(server, 56),
+      h('div', { class: 'col' }, h('h1', {}, server.name), h('div', { class: 'sub' }, h('span', {}, 'Installing content'), h('span', { style: { color: '#4b437f' } }, '•'), h('span', {}, `Minecraft ${server.mc}`), h('span', { style: { color: '#4b437f' } }, '•'), h('span', { class: 'row', style: { gap: '6px' } }, softwareGlyph(server.type, 16), server.typeLabel))))
     : h('div', { class: 'bhead' }, h('h1', {}, 'Browse'));
   const pills = h('div', { class: 'pills', role: 'tablist' });
   const searchIn = h('input', { type: 'text', 'aria-label': 'Search' });
@@ -215,7 +217,7 @@ export async function mount(ctx) {
 
   function renderResults() {
     const list = st.hideInstalled ? hits.filter((x) => !installed.has(x.id)) : hits;
-    if (!list.length) { results.replaceChildren(h('div', { class: 'empty' }, h('h3', {}, 'Nothing found'), server && (st.lockVersion || st.lockLoader) ? `Nothing for Minecraft ${server.mc} on ${server.typeLabel} matches.` : 'Try other filters.')); return; }
+    if (!list.length) { results.replaceChildren(emptyState('search', 'Nothing found', server && (st.lockVersion || st.lockLoader) ? `Nothing for Minecraft ${server.mc} on ${server.typeLabel} matches.` : 'Try other filters.')); return; }
     results.replaceChildren(...list.map((hit) => {
       const card = h('article', { class: 'hit', tabindex: '0' },
         hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'ico' }, hit.title[0]),

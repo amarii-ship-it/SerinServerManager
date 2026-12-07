@@ -1,5 +1,5 @@
 // Files: browse, edit text files, upload, rename, delete with undo.
-import { get, post, api, h, icon, bytes, when, menu, toast, fail, upload, pickFile } from '../core.js';
+import { get, post, api, h, emptyState, icon, bytes, when, menu, toast, fail, upload, pickFile } from '../core.js';
 import { ic } from '../icons.js';
 
 export const key = 'files';
@@ -28,7 +28,7 @@ export async function mount(ctx) {
       h('div', { class: 'frow', style: { color: 'var(--muted)', fontWeight: 600 } }, h('span', {}, 'Name'), h('span', { class: 'sz' }, 'Size'), h('span', { class: 'dt' }, 'Modified'), h('span')),
       cwd ? h('div', { class: 'frow', ondblclick: () => open(parts.slice(0, -1).join('/')) }, h('span', { class: 'nm', html: ic('folder', 'fold') + '..' }), h('span'), h('span'), h('span')) : null,
       ...rows.map(fileRow),
-      rows.length ? null : h('div', { class: 'empty' }, 'Empty folder.'));
+      rows.length ? null : emptyState('folder', 'Empty folder'));
   }
 
   function fileRow(f) {
