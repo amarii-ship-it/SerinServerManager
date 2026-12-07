@@ -2,7 +2,7 @@
 import { store, get, post, h, emptyState, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
-import { softwareGlyph, modrinthGlyph, logoUrl } from '../software.js';
+import { softwareGlyph, modrinthGlyph, logoUrl, PICTURE } from '../software.js';
 
 export const key = (page) => 'browse';
 
@@ -108,7 +108,7 @@ export async function mount(ctx) {
       if (server && st.lockLoader) parts.push(section('loader', 'Loader', lockedBox([server.typeLabel], 'Loader', () => { st.lockLoader = false; st.loaders = new Set(LOADERS[server.type].slice(0, 1)); renderFilters(); search(); })));
       else {
         const icons = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
-        parts.push(section('loader', 'Loader', [...LOADER_CHOICES[st.tab].map((l) => item(st.loaders.has(l), NICE(l), l === 'forge' || l === 'neoforge' ? h('img', { alt: '', src: logoUrl(l), style: { borderRadius: '3px', imageRendering: l === 'neoforge' ? 'pixelated' : 'auto', opacity: 1 } }) : svgImg(icons[l], LOADER_COLOR[l]), () => { st.loaders.has(l) ? st.loaders.delete(l) : st.loaders.add(l); st.page = 1; renderFilters(); search(); })), relock(() => { st.lockLoader = true; st.loaders.clear(); renderFilters(); search(); })]));
+        parts.push(section('loader', 'Loader', [...LOADER_CHOICES[st.tab].map((l) => item(st.loaders.has(l), NICE(l), PICTURE[l] ? h('img', { alt: '', src: logoUrl(l), style: { borderRadius: '3px', imageRendering: l === 'neoforge' ? 'pixelated' : 'auto', opacity: 1 } }) : svgImg(icons[l], LOADER_COLOR[l]), () => { st.loaders.has(l) ? st.loaders.delete(l) : st.loaders.add(l); st.page = 1; renderFilters(); search(); })), relock(() => { st.lockLoader = true; st.loaders.clear(); renderFilters(); search(); })]));
       }
     }
     // Category
@@ -209,7 +209,7 @@ export async function mount(ctx) {
     const shown = (hit.categories || []).slice(0, 5);
     for (const c of shown) {
       const loader = LOADER_COLOR[c];
-      list.push(h('span', { class: 'ctag', style: loader ? { color: loader } : null }, c === 'forge' || c === 'neoforge' ? h('img', { alt: '', src: logoUrl(c), style: { borderRadius: '3px', imageRendering: c === 'neoforge' ? 'pixelated' : 'auto' } }) : svgImg(loader ? lic[c] : cats[c], loader || '#a9a3d6'), NICE(c)));
+      list.push(h('span', { class: 'ctag', style: loader ? { color: loader } : null }, PICTURE[c] ? h('img', { alt: '', src: logoUrl(c), style: { borderRadius: '3px', imageRendering: c === 'neoforge' ? 'pixelated' : 'auto' } }) : svgImg(loader ? lic[c] : cats[c], loader || '#a9a3d6'), NICE(c)));
     }
     if ((hit.categories || []).length > 5) list.push(h('span', { class: 'ctag' }, `+${hit.categories.length - 5}`));
     return list;

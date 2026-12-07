@@ -23,7 +23,7 @@ export const GRASS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3
 </svg>`;
 
 // Picture logos, used as they are.
-const PICTURE = { forge: 'img/forge.png', neoforge: 'img/neoforge.png' };
+export const PICTURE = { forge: 'img/forge.png', neoforge: 'img/neoforge.png', paper: 'img/paper.svg' };
 export const MODRINTH_IMG = 'img/modrinth.png';
 
 /** Data URL for a software logo in its brand color (or a given color). */
