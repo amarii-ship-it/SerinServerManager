@@ -403,9 +403,9 @@ export async function mount(ctx) {
     try {
       const [p, versions] = await Promise.all([get(`/api/modrinth/project/${hit.id}`), get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: (hit.tab === 'datapacks' ? [] : server && (st.lockLoader || st.tab === 'favorites') ? LOADERS[server.type] : effLoaders(hit.tab)).join(','), mc: server && (st.lockVersion || st.tab === 'favorites') ? server.mc : '' })}`)]);
       const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
-      // Tabs like Modrinth's: Description, Versions, Gallery; modpacks open on their Mods list.
+      // Tabs like Modrinth's: Description, Mods (modpacks), Gallery, Versions. Opens on Description.
       const panel = h('div');
-      const names = [...(hit.tab === 'modpacks' ? [['mods', 'Mods']] : []), ['description', 'Description'], ['versions', 'Versions'], ...(p.gallery?.length ? [['gallery', 'Gallery']] : [])];
+      const names = [['description', 'Description'], ...(hit.tab === 'modpacks' ? [['mods', 'Mods']] : []), ...(p.gallery?.length ? [['gallery', 'Gallery']] : []), ['versions', 'Versions']];
       const tabs = Object.fromEntries(names.map(([k, l]) => [k, h('button', { type: 'button', role: 'tab', onclick: () => showTab(k, k === 'mods' ? versions[0] : null) }, l)]));
       function showTab(which, v) {
         for (const [k, b] of Object.entries(tabs)) b.classList.toggle('on', k === which);
@@ -439,7 +439,7 @@ export async function mount(ctx) {
           h('div', { class: 'row', style: { gap: '8px' } }, favButton(hit), installButton(hit))),
         h('div', { class: 'pills', role: 'tablist', style: { marginTop: '4px' } }, Object.values(tabs)),
         panel));
-      showTab(hit.tab === 'modpacks' ? 'mods' : 'description', versions[0]);
+      showTab('description');
     } catch (e) { m.set(hit.title, h('div', { class: 'empty' }, e.message)); }
   }
 
