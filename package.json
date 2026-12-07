@@ -1,0 +1,35 @@
+{
+  "name": "serin-server-manager",
+  "productName": "Serin Server Manager",
+  "version": "0.1.0",
+  "description": "Serin Server Manager: run Minecraft servers on your own PC.",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "engine": "node src/index.js",
+    "dist": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "pidusage": "^4.0.0",
+    "tar": "^7.4.3",
+    "yauzl": "^3.2.0",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "app.serin.servermanager",
+    "productName": "Serin Server Manager",
+    "files": ["electron/**", "src/**", "public/**", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "target": ["nsis"], "icon": "build/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "shortcutName": "Serin Server Manager" },
+    "mac": { "target": ["dmg"], "icon": "build/icon.png" },
+    "linux": { "target": ["AppImage"], "icon": "build/icon.png" }
+  }
+}

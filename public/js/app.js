@@ -1,0 +1,158 @@
+// Boot, routing and the side navigation.
+import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu } from './core.js';
+import { ic, logo, warnIcon } from './icons.js';
+
+const PAGES = {
+  console: () => import('./pages/console.js'), config: () => import('./pages/console.js'),
+  files: () => import('./pages/files.js'),
+  datapacks: () => import('./pages/content.js'), mods: () => import('./pages/content.js'), modpack: () => import('./pages/content.js'),
+  jar: () => import('./pages/jar.js'), players: () => import('./pages/players.js'), backups: () => import('./pages/backups.js'), connect: () => import('./pages/connect.js'),
+};
+const nav = document.getElementById('nav');
+const main = document.getElementById('main');
+let current = null; // { key, page }
+const updateCounts = new Map(); // serverId -> number of mod updates
+
+export function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
+window.serinGo = go;
+
+function parse() {
+  const p = location.hash.replace(/^#\/?/, '').split('/');
+  if (p[0] === 's' && p[1]) return { server: p[1], page: p[2] || 'console', arg: p.slice(3).join('/') };
+  return { app: p[0] || 'home' };
+}
+
+export async function refreshState() {
+  const s = await get('/api/state');
+  store.servers = s.servers;
+  store.system = s.system;
+  for (const t of s.tasks) store.tasks.set(t.id, t);
+  renderNav();
+  return s;
+}
+
+const serverById = (id) => store.servers.find((s) => s.id === id);
+
+async function route() {
+  closeAllModals(); closeMenu();
+  const r = parse();
+  if (r.app) {
+    store.current = null;
+    renderNav();
+    if (r.app === 'home') {
+      if (store.servers.length) return go(`#/s/${(store.servers.find((s) => s.id === localStorage.lastServer) || store.servers[0]).id}/console`);
+      return mount('home', () => import('./pages/create.js'), { home: true });
+    }
+    if (r.app === 'new') return mount('new', () => import('./pages/create.js'), {});
+    if (r.app === 'import') return mount('import', () => import('./pages/import.js'), {});
+    if (r.app === 'settings') return mount('settings', () => import('./pages/settings.js'), {});
+    return go('#/');
+  }
+  if (!serverById(r.server)) { await refreshState(); if (!serverById(r.server)) return go('#/'); }
+  store.current = r.server;
+  localStorage.lastServer = r.server;
+  renderNav(r.page);
+  const loader = PAGES[r.page] || PAGES.console;
+  const mk = (await loader()).key;
+  const key = `${r.server}:${typeof mk === 'function' ? mk(r.page) : mk || r.page}`;
+  if (current?.key === key && current.page.focus) { current.page.focus(r.page, r.arg); return; }
+  return mount(key, loader, { id: r.server, sub: r.page, arg: r.arg });
+}
+
+async function mount(key, loader, ctx) {
+  current?.page?.destroy?.();
+  const mod = await loader();
+  const token = {};
+  current = { key, page: null, token };
+  main.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'empty' }, 'Loading…')));
+  main.scrollTop = 0;
+  try {
+    const page = await mod.mount({ ...ctx, server: ctx.id ? serverById(ctx.id) : null, go, refreshState, updateCounts, renderNav });
+    if (current.token !== token) { page.destroy?.(); return; }
+    current.page = page;
+    main.replaceChildren(page.el);
+    page.focus?.(ctx.sub, ctx.arg);
+  } catch (e) {
+    console.error(e);
+    main.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'empty' }, h('h3', {}, 'Couldn\'t load this page'), e.message)));
+  }
+}
+
+// ---------- nav ----------
+const ITEMS = [
+  ['console', 'Console', 'console'], ['config', 'Config', 'config'], ['files', 'Files', 'folder'], ['datapacks', 'Datapacks', 'datapack'],
+  ['mods', 'Mods', 'mods'], ['modpack', 'Modpack', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['connect', 'Connect', 'globe'],
+];
+
+function statusLabel(s) {
+  return { online: 'Online', offline: 'Offline', starting: 'Starting', stopping: 'Stopping', crashed: 'Crashed', installing: 'Installing' }[s] || s;
+}
+
+export function serverIcon(s, size = 22) {
+  const box = h('span', { class: 'sv-icon' });
+  if (s?.hasIcon) box.append(h('img', { src: `/api/servers/${s.id}/icon?v=${s.iconV || 0}`, alt: '' }));
+  else box.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" style="fill:#d9f3f1">${ic('cube').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`;
+  return box;
+}
+
+function renderNav(active = parse().page) {
+  const s = store.current ? serverById(store.current) : null;
+  const items = [];
+  items.push(h('div', { class: 'brand', html: logo(30, 44) + '<span>Serin Manager</span>' }));
+  const sw = h('button', { type: 'button', class: 'switcher', 'aria-haspopup': 'menu', onclick: (e) => openSwitcher(e.currentTarget) },
+    s ? serverIcon(s) : h('span', { class: 'sv-icon', html: ic('plus') }),
+    h('span', { class: 'n' }, h('b', {}, s ? s.name : store.servers.length ? 'Choose a server' : 'No servers yet'), s ? h('span', { class: `status-text st-${s.status}` }, '● ' + statusLabel(s.status)) : null),
+    s?.issues ? h('span', { html: warnIcon() }) : null,
+    icon('down'));
+  items.push(sw);
+  if (s) {
+    const kind = contentKind(s.type);
+    for (const it of ITEMS) {
+      if (it === '-') { items.push(h('div', { class: 'sep' })); continue; }
+      const [key, label0, ico] = it;
+      let label = label0;
+      if (key === 'mods' && kind === 'plugins') label = 'Plugins';
+      if (key === 'modpack' && kind !== 'mods') continue;
+      const warn = (key === 'console' && s.issueAreas?.includes('console')) || (key === 'mods' && s.issueAreas?.includes('mods'));
+      const count = key === 'mods' ? updateCounts.get(s.id) : 0;
+      items.push(h('a', { class: 'item' + (active === key ? ' on' : ''), href: `#/s/${s.id}/${key}` }, icon(ico), h('span', { class: 'grow' }, label), count ? h('span', { class: 'badge', 'data-tip': `${count} updates` }, count) : null, warn ? h('span', { html: warnIcon() }) : null));
+    }
+  }
+  items.push(h('div', { class: 'grow' }));
+  items.push(h('a', { class: 'item' + (parse().app === 'import' ? ' on' : ''), href: '#/import' }, icon('import'), 'Import server'));
+  items.push(h('a', { class: 'item' + (parse().app === 'new' ? ' on' : ''), href: '#/new' }, icon('plus'), 'New server'));
+  const sys = store.system;
+  const used = sys ? sys.totalMem - sys.freeMem : 0;
+  items.push(h('div', { class: 'foot' },
+    h('a', { class: 'icon-btn', href: '#/settings', 'data-tip': 'Settings', 'aria-label': 'Settings', html: ic('gear') }),
+    sys ? h('div', { class: 'meter', 'data-tip': 'PC memory in use' }, h('div', { class: 'row' }, h('span', {}, 'PC memory'), h('b', {}, `${(used / 1024 ** 3).toFixed(0)} / ${(sys.totalMem / 1024 ** 3).toFixed(0)} GB`)), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(used / sys.totalMem * 100)}%` } }))) : null));
+  nav.replaceChildren(...items);
+}
+
+function openSwitcher(btn) {
+  const list = store.servers.map((s) => ({ label: `${s.name}  ·  ${statusLabel(s.status)}`, run: () => go(`#/s/${s.id}/console`) }));
+  menuFrom(btn, [...(list.length ? [{ label: 'Servers', header: true }, ...list, '-'] : []), { label: 'New server', icon: 'plus', run: () => go('#/new') }, { label: 'Import server', icon: 'import', run: () => go('#/import') }]);
+}
+
+// ---------- events ----------
+function onEvent(ev) {
+  if (ev.type === 'task') onTaskEvent(ev.task);
+  if (ev.type === 'servers') { clearTimeout(onEvent.t); onEvent.t = setTimeout(() => refreshState().catch(() => {}), 150); }
+  if (ev.type === 'status') { const s = serverById(ev.serverId); if (s) { s.status = ev.status; renderNav(); } }
+  if (ev.type === 'issues') { const s = serverById(ev.serverId); if (s) { s.issues = ev.issues.length; s.issueAreas = [...new Set(ev.issues.map((i) => i.area))]; renderNav(); } }
+  if (ev.type === 'players') { const s = serverById(ev.serverId); if (s) s.playerCount = ev.players.length; }
+  current?.page?.onEvent?.(ev);
+}
+
+// Files dropped anywhere outside a drop zone shouldn't navigate the window away.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
+async function boot() {
+  try { await refreshState(); } catch (e) { fail(e); }
+  connectEvents(onEvent);
+  setInterval(async () => { try { store.system = await get('/api/system'); renderNav(); } catch {} }, 10000);
+  window.addEventListener('hashchange', route);
+  route();
+}
+boot();

@@ -1,0 +1,79 @@
+// Server JAR: which server software and version runs, and switching it.
+import { get, post, h, switchEl, toast, fail, trackTask, TYPE_LABEL } from '../core.js';
+import { ic } from '../icons.js';
+
+export const key = 'jar';
+const HINTS = { vanilla: 'No mods', paper: 'Plugins, faster', purpur: 'Plugins, more options', fabric: 'Mods', forge: 'Mods', neoforge: 'Mods' };
+
+export async function mount(ctx) {
+  const { id, refreshState } = ctx;
+  const d = await get(`/api/servers/${id}`);
+  let type = d.type, mc = d.mc, loader = d.loader, backup = true, snapshots = false;
+  const el = h('div', { class: 'page' });
+  const verSel = h('select', { class: 'in', 'aria-label': 'Minecraft version' });
+  const loaderSel = h('select', { class: 'in', 'aria-label': 'Loader version' });
+  const loaderField = h('div', { class: 'field' }, h('label', {}, 'Loader version'), loaderSel);
+  const types = h('div', { class: 'types' });
+  const apply = h('button', { type: 'button', class: 'btn primary big', onclick: run }, 'Apply');
+  const warn = h('div', { class: 'muted', style: { fontSize: '13px' } });
+
+  function renderTypes() {
+    types.replaceChildren(...Object.keys(TYPE_LABEL).map((t) => h('button', { type: 'button', class: 'type' + (t === type ? ' on' : ''), onclick: () => { type = t; renderTypes(); loadVersions(); } }, h('b', {}, TYPE_LABEL[t]), h('span', {}, HINTS[t]))));
+  }
+  async function loadVersions() {
+    verSel.replaceChildren(h('option', {}, 'Loading…'));
+    try {
+      const vs = await get(`/api/versions/${type}${snapshots ? '?snapshots=1' : ''}`);
+      if (!vs.includes(mc)) mc = vs.includes(d.mc) ? d.mc : vs[0];
+      verSel.replaceChildren(...vs.map((v) => h('option', { value: v, selected: v === mc }, v)));
+    } catch (e) { fail(e); }
+    loadLoaders();
+  }
+  async function loadLoaders() {
+    const needs = ['fabric', 'forge', 'neoforge'].includes(type);
+    loaderField.classList.toggle('hidden', !needs);
+    if (!needs) { loader = null; check(); return; }
+    loaderSel.replaceChildren(h('option', {}, 'Loading…'));
+    try {
+      const ls = await get(`/api/loaders/${type}/${encodeURIComponent(mc)}`);
+      if (!ls.some((l) => l.id === loader)) loader = (ls.find((l) => l.stable) || ls[0])?.id;
+      loaderSel.replaceChildren(...ls.map((l) => h('option', { value: l.id, selected: l.id === loader }, l.id + (l.stable ? '' : ' (beta)'))));
+    } catch (e) { fail(e); }
+    check();
+  }
+  verSel.addEventListener('change', () => { mc = verSel.value; loadLoaders(); });
+  loaderSel.addEventListener('change', () => { loader = loaderSel.value; check(); });
+  const cmp = (a, b) => { const pa = a.split('.').map(Number), pb = b.split('.').map(Number); for (let i = 0; i < 4; i++) { const x = (pa[i] || 0) - (pb[i] || 0); if (x) return x; } return 0; };
+  function check() {
+    const same = type === d.type && mc === d.mc && (loader || null) === (d.loader || null);
+    apply.disabled = same;
+    const msgs = [];
+    if (cmp(mc, d.mc) < 0) msgs.push('Older Minecraft versions can break existing worlds.');
+    if (type !== d.type && ['fabric', 'forge', 'neoforge'].includes(d.type)) msgs.push(`Your ${d.typeLabel} mods won't load on ${TYPE_LABEL[type]}.`);
+    warn.textContent = msgs.join(' ');
+  }
+  async function run() {
+    if (!['offline', 'crashed'].includes(d.status)) return toast('Stop the server first.', { kind: 'err' });
+    apply.disabled = true;
+    try { trackTask(await post(`/api/servers/${id}/software`, { type, mc, loader, backup }), { doneText: `Now running ${TYPE_LABEL[type]} ${mc}`, onDone: async () => { await refreshState(); location.reload(); } }); } catch (e) { fail(e); apply.disabled = false; }
+  }
+
+  el.append(
+    h('div', { class: 'sec-title' }, h('h2', {}, 'Server JAR')),
+    h('section', { class: 'card row wrap', style: { gap: '24px' } },
+      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Software'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, `${d.typeLabel}${d.loader ? ' ' + d.loader : ''}`)),
+      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Minecraft'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.mc)),
+      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Java'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.javaPath ? 'Custom' : `Java ${d.javaMajor}`))),
+    h('section', { class: 'card col', style: { gap: '16px' } },
+      h('h3', { class: 'card-title' }, 'Change software'),
+      types,
+      h('div', { class: 'row wrap', style: { gap: '16px', alignItems: 'flex-end' } },
+        h('div', { class: 'field' }, h('label', {}, 'Minecraft version'), verSel),
+        loaderField,
+        h('label', { class: 'row', style: { gap: '8px', fontWeight: 600, height: '38px' } }, switchEl(false, (on) => { snapshots = on; loadVersions(); }), 'Snapshots')),
+      warn,
+      h('div', { class: 'row between wrap' }, h('label', { class: 'row', style: { gap: '10px', fontWeight: 600 } }, switchEl(true, (on) => { backup = on; }), 'Back up first'), apply)));
+  renderTypes();
+  loadVersions();
+  return { el };
+}
