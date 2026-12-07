@@ -9,7 +9,14 @@ const { Readable } = require('stream');
 const ROOT = path.resolve(__dirname, '..');
 const os = require('os');
 // All servers, backups and Java runtimes live in one easy-to-find folder.
-const DATA = process.env.SERIN_DATA ? path.resolve(process.env.SERIN_DATA) : path.join(os.homedir(), 'Serin Server Manager');
+// Where the data folder lives is remembered in a small file in the home folder, so it can be moved.
+const DEFAULT_DATA = path.join(os.homedir(), 'Serin Server Manager');
+const POINTER = path.join(os.homedir(), '.serin-server-manager.json');
+function chosenData() {
+  try { const d = JSON.parse(fs.readFileSync(POINTER, 'utf8')).dataDir; if (d && path.isAbsolute(d)) return d; } catch {}
+  return DEFAULT_DATA;
+}
+const DATA = process.env.SERIN_DATA ? path.resolve(process.env.SERIN_DATA) : chosenData();
 const DIRS = {
   data: DATA,
   servers: path.join(DATA, 'servers'),
@@ -164,6 +171,6 @@ function compareMc(a, b) {
 }
 
 module.exports = {
-  ROOT, DIRS, UA, request, fetchJson, fetchText, download, safeJoin, httpError, readJson, writeJson, exists,
+  ROOT, DIRS, DEFAULT_DATA, POINTER, UA, request, fetchJson, fetchText, download, safeJoin, httpError, readJson, writeJson, exists,
   sha1File, parseProperties, updateProperties, slugify, compareMc,
 };

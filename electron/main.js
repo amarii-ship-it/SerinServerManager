@@ -78,6 +78,8 @@ ipcMain.handle('install-update', async () => {
   updater.quitAndInstall(true, true); // silent install, then reopen
 });
 
+ipcMain.handle('relaunch', async () => { quitting = true; await engine.stopAll(); app.relaunch(); app.exit(0); });
+
 ipcMain.handle('pick-folder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];

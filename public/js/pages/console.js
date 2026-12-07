@@ -407,8 +407,7 @@ export async function mount(ctx) {
       jp.addEventListener('input', () => { pendingMeta.javaPath = jp.value.trim(); dirty(); });
       parts.push(h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'Java'),
         h('div', { class: 'col', style: { gap: '12px' } },
-          h('div', { class: 'field' }, h('label', {}, 'Java flags'), jvm),
-          h('div', { class: 'field' }, h('label', {}, 'Java path'), jp, h('div', { class: 'hint' }, `Empty uses Java ${d.javaMajor}.`)))));
+          h('div', { class: 'field' }, h('label', {}, 'Java flags'), jvm))));
       const del = h('button', { type: 'button', class: 'btn danger', html: ic('trash') + 'Delete server', onclick: async () => {
         if (d.status !== 'offline' && d.status !== 'crashed') return toast('Stop the server first.', { kind: 'err' });
         if (await confirmBig({ title: `Delete ${d.name}?`, body: 'Deletes the server and its world.', confirm: 'Delete server', typeToConfirm: d.name })) {

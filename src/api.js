@@ -83,7 +83,8 @@ route('GET', '/api/servers/:id', ({ p }) => servers.details(p.id));
 route('PATCH', '/api/servers/:id', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
-  for (const k of ['name', 'memoryMb', 'jvmArgs', 'javaPath', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
+  for (const k of ['name', 'memoryMb', 'jvmArgs', 'javaPath', 'javaVersion', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
+  if ('javaVersion' in b) s.javaVersion = b.javaVersion ? Number(b.javaVersion) : null;
   if (s.memoryMb) s.memoryMb = Math.max(512, Math.round(Number(s.memoryMb)));
   await servers.saveMeta(s);
   return servers.details(p.id);
@@ -425,6 +426,59 @@ route('GET', '/api/servers/:id/connect', async ({ p }) => {
   let publicIp = null;
   try { publicIp = (await fetchText('https://api.ipify.org')).trim(); } catch {}
   return { lan: servers.lanAddress(), port: Number(props['server-port'] || 25565), publicIp };
+});
+
+// ---------- data folder ----------
+route('GET', '/api/settings', () => ({ dataDir: DIRS.data, defaultDir: require('./util').DEFAULT_DATA, custom: path.resolve(DIRS.data) !== path.resolve(require('./util').DEFAULT_DATA), envLocked: !!process.env.SERIN_DATA }));
+route('POST', '/api/data/move', async ({ req }) => {
+  const { target, useDefault } = await body(req);
+  const util = require('./util');
+  if (process.env.SERIN_DATA) throw httpError(409, 'The data folder is set by SERIN_DATA.');
+  for (const id of await servers.listIds()) if (servers.isRunning(id)) throw httpError(409, 'Stop every server first.');
+  if (listTasks().some((t) => t.status === 'running')) throw httpError(409, 'Wait for running tasks to finish.');
+  let dest = useDefault ? util.DEFAULT_DATA : path.resolve(String(target || ''));
+  if (!useDefault && path.basename(dest) !== 'Serin Server Manager') dest = path.join(dest, 'Serin Server Manager');
+  const src = path.resolve(DIRS.data);
+  if (dest === src) throw httpError(400, 'That is already the data folder.');
+  if (dest.startsWith(src + path.sep)) throw httpError(400, 'Pick a folder outside the current data folder.');
+  if (await exists(dest) && (await fsp.readdir(dest)).length) throw httpError(409, `${dest} isn't empty.`);
+  return task('Moving data folder', null, async (t) => {
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    try {
+      await fsp.rename(src, dest); // same drive: instant
+    } catch {
+      t.log('Copying files');
+      await fsp.cp(src, dest, { recursive: true, errorOnExist: false, force: true });
+      t.log('Removing old copy');
+      await fsp.rm(src, { recursive: true, force: true });
+    }
+    if (dest === path.resolve(util.DEFAULT_DATA)) await fsp.rm(util.POINTER, { force: true });
+    else await fsp.writeFile(util.POINTER, JSON.stringify({ dataDir: dest }, null, 2));
+    return { dataDir: dest, restart: true };
+  });
+});
+
+// ---------- Java ----------
+const JAVA_CHOICES = [8, 11, 17, 21, 25];
+route('GET', '/api/java', async () => {
+  const { walkDir } = require('./zip');
+  const installed = [];
+  for (const major of await installedJava()) {
+    const dir = path.join(DIRS.runtime, `java-${major}`);
+    let size = 0;
+    for (const rel of await walkDir(dir)) size += (await fsp.stat(path.join(dir, rel)).catch(() => ({ size: 0 }))).size;
+    installed.push({ major, size });
+  }
+  return { installed, choices: JAVA_CHOICES };
+});
+route('DELETE', '/api/java/:major', async ({ p }) => {
+  const major = Number(p.major);
+  for (const id of await servers.listIds()) {
+    const s = await servers.load(id).catch(() => null);
+    if (s && servers.isRunning(id) && (s.javaVersion || s.javaMajor) === major) throw httpError(409, `${s.name} is using Java ${major}.`);
+  }
+  await fsp.rm(path.join(DIRS.runtime, `java-${major}`), { recursive: true, force: true });
+  return { ok: true };
 });
 
 // ---------- tasks ----------

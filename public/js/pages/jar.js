@@ -1,5 +1,5 @@
 // Server JAR: which server software and version runs, and switching it.
-import { get, post, h, switchEl, toast, fail, trackTask, TYPE_LABEL } from '../core.js';
+import { get, post, api, h, switchEl, toast, fail, trackTask, TYPE_LABEL } from '../core.js';
 import { softwareTile, GRASS_SVG } from '../software.js';
 import { ic } from '../icons.js';
 
@@ -59,13 +59,41 @@ export async function mount(ctx) {
     try { trackTask(await post(`/api/servers/${id}/software`, { type, mc, loader, backup }), { doneText: `Now running ${TYPE_LABEL[type]} ${mc}`, onDone: async () => { await refreshState(); location.reload(); } }); } catch (e) { fail(e); apply.disabled = false; }
   }
 
+  // Java: automatic (what Minecraft asks for), a fixed version, or a custom java.exe.
+  const javaSel = h('select', { class: 'in', 'aria-label': 'Java version' },
+    h('option', { value: '' }, `Automatic · Java ${d.javaMajor}`),
+    [8, 11, 17, 21, 25].map((v) => h('option', { value: String(v) }, v === d.javaMajor ? `Java ${v} · recommended` : `Java ${v}`)),
+    h('option', { value: 'custom' }, 'Custom path'));
+  javaSel.value = d.javaPath ? 'custom' : d.javaVersion ? String(d.javaVersion) : '';
+  const javaPath = h('input', { class: 'in grow', value: d.javaPath || '', 'aria-label': 'Java path' });
+  const pathRow = h('div', { class: 'row', style: { gap: '8px' } }, javaPath, h('button', { type: 'button', class: 'btn', onclick: () => saveJava({ javaPath: javaPath.value.trim(), javaVersion: null }) }, 'Save'));
+  const javaWarn = h('div', { class: 'muted', style: { fontSize: '13px' } });
+  const refreshJava = () => {
+    pathRow.classList.toggle('hidden', javaSel.value !== 'custom');
+    const v = Number(javaSel.value);
+    javaWarn.textContent = v && v < d.javaMajor ? `Minecraft ${d.mc} needs Java ${d.javaMajor} or newer.`
+      : v && d.javaMajor === 8 && v > 8 && /forge/.test(d.type) ? `Forge on ${d.mc} only runs on Java 8.` : '';
+  };
+  async function saveJava(body) {
+    try {
+      Object.assign(d, await api('PATCH', `/api/servers/${id}`, body));
+      toast(d.status === 'online' ? 'Saved. Restart to apply.' : 'Saved', { kind: 'ok', timeout: 2000 });
+    } catch (e) { fail(e); }
+  }
+  javaSel.addEventListener('change', () => { refreshJava(); if (javaSel.value !== 'custom') saveJava({ javaVersion: javaSel.value ? Number(javaSel.value) : null, javaPath: '' }); });
+  refreshJava();
+  const javaCard = h('section', { class: 'card col', style: { gap: '10px' } },
+    h('h3', { class: 'card-title', style: { margin: 0 } }, 'Java'),
+    h('div', { class: 'row wrap', style: { gap: '10px' } }, javaSel, h('span', { class: 'muted' }, `Recommended for ${d.mc}: Java ${d.javaMajor}`)), pathRow, javaWarn);
+
   el.append(
     h('div', { class: 'sec-title' }, h('h2', {}, 'Server JAR')),
     h('section', { class: 'card row wrap', style: { gap: '24px' } },
       softwareTile(d.type, 56),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Software'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, `${d.typeLabel}${d.loader ? ' ' + d.loader : ''}`)),
       h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Minecraft'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.mc)),
-      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Java'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.javaPath ? 'Custom' : `Java ${d.javaMajor}`))),
+      h('div', { class: 'col' }, h('span', { class: 'muted' }, 'Java'), h('b', { class: 'txt', style: { font: '800 20px var(--head)' } }, d.javaPath ? 'Custom' : `Java ${d.javaVersion || d.javaMajor}`))),
+    javaCard,
     h('section', { class: 'card col', style: { gap: '16px' } },
       h('h3', { class: 'card-title' }, 'Change software'),
       types,

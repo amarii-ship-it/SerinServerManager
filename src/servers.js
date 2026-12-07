@@ -91,7 +91,7 @@ async function details(id) {
   const r = rt(id);
   const s = await summary(server);
   return {
-    ...s, address: `${lanAddress()}:${s.port}`, javaMajor: server.javaMajor, javaPath: server.javaPath || '', jvmArgs: server.jvmArgs || '',
+    ...s, address: `${lanAddress()}:${s.port}`, javaMajor: server.javaMajor, javaVersion: server.javaVersion || null, javaPath: server.javaPath || '', jvmArgs: server.jvmArgs || '',
     autoRestart: !!server.autoRestart, backupEveryHours: server.backupEveryHours || 0, backupKeep: server.backupKeep || 10,
     logs: r.logs.slice(-800), players: playersList(r), samples: r.samples, tps: r.tps, issues: r.issues, dir: server.dir,
   };
@@ -341,7 +341,7 @@ async function start(id, { skipChecks = false } = {}) {
   r.startedAt = Date.now();
   let java;
   try {
-    java = server.javaPath || (await ensureJava(server.javaMajor || 21, (m) => panelLog(id, m)));
+    java = server.javaPath || (await ensureJava(server.javaVersion || server.javaMajor || 21, (m) => panelLog(id, m)));
   } catch (e) {
     panelLog(id, e.message, 'ERROR');
     setStatus(id, 'offline');

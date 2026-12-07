@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('serin', {
   desktop: true,
   platform: process.platform,
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  relaunch: () => ipcRenderer.invoke('relaunch'),
   updateState: () => ipcRenderer.invoke('update-state'),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
   installUpdate: () => ipcRenderer.invoke('install-update'),
