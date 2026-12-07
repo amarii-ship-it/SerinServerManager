@@ -18,6 +18,7 @@ const backups = require('./backups');
 const players = require('./players');
 const creator = require('./creator');
 const schedule = require('./schedule');
+const ports = require('./ports');
 const { installedJava } = require('./java');
 
 const PUBLIC = path.join(ROOT, 'public');
@@ -216,7 +217,32 @@ route('POST', '/api/servers/:id/files/restore', async ({ p, req }) => {
 route('GET', '/api/servers/:id/files/download', async ({ p, url, res }) => {
   const s = await servers.load(p.id);
   const f = safeJoin(s.dir, url.searchParams.get('path'));
-  await sendFile(res, f, { download: path.basename(f) });
+  const st = await fsp.stat(f);
+  if (!st.isDirectory()) return sendFile(res, f, { download: path.basename(f) });
+  const out = await zipPaths(s, [path.relative(s.dir, f)], path.basename(f) || s.id);
+  await sendFile(res, out, { download: path.basename(out) });
+  fsp.rm(out, { force: true }).catch(() => {});
+});
+/** Zip several files and folders from a server into one download. */
+async function zipPaths(s, rels, name) {
+  const { walkDir, createZip } = require('./zip');
+  const pairs = [];
+  for (const rel of rels) {
+    const abs = safeJoin(s.dir, rel);
+    const st = await fsp.stat(abs).catch(() => null);
+    if (!st) continue;
+    if (st.isDirectory()) for (const sub of await walkDir(abs)) pairs.push([`${path.basename(abs)}/${sub}`, path.join(abs, sub)]);
+    else pairs.push([path.basename(abs), abs]);
+  }
+  const out = path.join(DIRS.tmp, `${String(name).replace(/[^\w.-]+/g, '_')}-${Date.now()}.zip`);
+  await createZip(s.dir, out, { files: pairs });
+  return out;
+}
+route('POST', '/api/servers/:id/files/zip', async ({ p, req }) => {
+  const s = await servers.load(p.id);
+  const { paths = [] } = await body(req);
+  const out = await zipPaths(s, paths, `${s.id}-files`);
+  return { name: path.basename(out) };
 });
 route('POST', '/api/servers/:id/open', async ({ p, req }) => {
   const s = await servers.load(p.id);
@@ -356,6 +382,11 @@ route('GET', '/api/servers/:id/backups/:file/download', async ({ p, res }) => {
   await sendFile(res, f, { download: path.basename(f) });
 });
 route('POST', '/api/servers/:id/backups/open', ({ p }) => { fs.mkdirSync(backups.dirFor(p.id), { recursive: true }); openPath(backups.dirFor(p.id)); return { ok: true }; });
+
+// ---------- ports ----------
+route('GET', '/api/servers/:id/ports', ({ p }) => ports.list(p.id));
+route('PUT', '/api/servers/:id/ports', async ({ p, req }) => ports.saveCustom(p.id, (await body(req)).ports));
+route('POST', '/api/servers/:id/ports/voicechat', async ({ p, req }) => ports.setVoiceChat(p.id, await body(req)));
 
 // ---------- schedule ----------
 route('GET', '/api/servers/:id/schedules', ({ p }) => schedule.list(p.id));

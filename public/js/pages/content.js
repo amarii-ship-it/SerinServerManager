@@ -1,5 +1,5 @@
 // Mods / Plugins / Datapacks page, the Modpack section, the Modrinth browser and the update list.
-import { get, post, api, h, emptyState, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
+import { get, post, api, h, emptyState, popover, icon, switchEl, bytes, plural, menu, menuFrom, toast, fail, trackTask, upload, pickFile, modal, contentKind, LOADERS } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { modrinthGlyph } from '../software.js';
 
@@ -23,6 +23,7 @@ export async function mount(ctx) {
   const el = h('div', { class: 'page' });
 
   if (!kind) {
+    el.classList.add('centered');
     el.append(h('div', { class: 'sec-title' }, h('h2', {}, 'Mods')),
       h('section', { class: 'card' }, emptyState('mods', 'Vanilla servers don\'t run mods', null, h('a', { class: 'btn primary', href: `#/s/${id}/jar` }, 'Change server software'))));
     return { el };
@@ -192,11 +193,20 @@ export async function mount(ctx) {
     } catch (e) { fail(e); }
   }
 
+  function whatIs() {
+    const b = h('button', { type: 'button', class: 'inst', style: { height: '32px', fontSize: '13px', padding: '0 12px' } }, 'What is a datapack?');
+    b.addEventListener('click', () => popover(b, h('div', { class: 'quote' },
+      h('p', {}, h('b', {}, 'Datapacks:'), ' difficult coding but work in vanilla minecraft'),
+      h('p', {}, h('b', {}, 'Mods:'), ' everyone makes them, u need modded clients/servers to play'),
+      h('span', { class: 'cite' }, '- a wise stranger on Reddit, probably'))));
+    return b;
+  }
+
   // ---------- assemble ----------
   const searchBox = h('div', { class: 'search', html: ic('search') });
   searchBox.append(searchIn);
   el.append(
-    h('div', { class: 'sec-title', id: 'mods' }, h('div', { class: 'row', style: { gap: '12px' } }, h('h2', {}, noun[1]), countEl), h('div', { class: 'row', style: { gap: '8px' } }, updBtn,
+    h('div', { class: 'sec-title', id: 'mods' }, h('div', { class: 'row', style: { gap: '12px' } }, h('h2', {}, noun[1]), countEl, kind === 'datapacks' ? whatIs() : null), h('div', { class: 'row', style: { gap: '8px' } }, updBtn,
       h('button', { type: 'button', class: 'btn quiet', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile(kind === 'datapacks' ? '.zip,.jar' : '.jar', true); if (f?.length) uploadFiles(f); } }),
       h('button', { type: 'button', class: 'btn primary', html: ic('compass') + `Browse ${noun[1].toLowerCase()}`, onclick: () => openBrowse() }))),
     h('div', { class: 'toolbar' }, searchBox, filterBtn),

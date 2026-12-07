@@ -1,5 +1,5 @@
 // Boot, routing and the side navigation.
-import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover } from './core.js';
+import { store, get, h, icon, connectEvents, onTaskEvent, menu, menuFrom, bytes, fail, contentKind, closeAllModals, closeMenu, toast, popover, closePopovers } from './core.js';
 import { ic, logo, warnIcon } from './icons.js';
 import { softwareTile, softwareGlyph, SOFTWARE } from './software.js';
 import { startServer } from './startcheck.js';
@@ -9,7 +9,7 @@ const PAGES = {
   files: () => import('./pages/files.js'),
   datapacks: () => import('./pages/content.js'), mods: () => import('./pages/content.js'), modpack: () => import('./pages/content.js'),
   browse: () => import('./pages/browse.js'),
-  jar: () => import('./pages/jar.js'), schedule: () => import('./pages/schedule.js'), players: () => import('./pages/players.js'), backups: () => import('./pages/backups.js'), connect: () => import('./pages/connect.js'),
+  jar: () => import('./pages/jar.js'), schedule: () => import('./pages/schedule.js'), players: () => import('./pages/players.js'), backups: () => import('./pages/backups.js'), connect: () => import('./pages/connect.js'), ports: () => import('./pages/ports.js'),
 };
 const nav = document.getElementById('nav');
 const main = document.getElementById('main');
@@ -37,7 +37,7 @@ export async function refreshState() {
 const serverById = (id) => store.servers.find((s) => s.id === id);
 
 async function route() {
-  closeAllModals(); closeMenu();
+  closeAllModals(); closeMenu(); closePopovers();
   const r = parse();
   if (r.app) {
     store.current = null;
@@ -88,7 +88,7 @@ async function mount(key, loader, ctx) {
 // ---------- nav ----------
 const ITEMS = [
   ['console', 'Console', 'console'], ['config', 'Config', 'config'], ['files', 'Files', 'folder'], ['datapacks', 'Datapacks', 'datapack'],
-  ['mods', 'Mods', 'mods'], ['modpack', 'Modpack', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['schedule', 'Schedule', 'clock'], ['connect', 'Connect', 'globe'],
+  ['mods', 'Mods', 'mods'], ['modpack', 'Modpack', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['schedule', 'Schedule', 'clock'], ['connect', 'Connect', 'globe'], ['ports', 'Ports', 'plug'],
 ];
 
 function statusLabel(s) {
@@ -118,7 +118,6 @@ function renderPowerbar(page) {
   const live = st === 'online' || st === 'starting';
   const b = (cls, icoName, label, disabled, run) => h('button', { type: 'button', class: `btn ${cls}`, disabled, html: ic(icoName) + label, onclick: run });
   powerbar.replaceChildren(
-    h('span', { class: 'st' }, h('i', { style: { background: DOT[st] || DOT.offline } }), statusLabel(st)),
     b('start', 'play', 'Start', live || st === 'stopping', () => startServer(s.id, { onFindMod: (q) => go(`#/s/${s.id}/browse/${contentKind(s.type) || 'datapacks'}/q:${encodeURIComponent(q)}`) })),
     b('', 'restart', 'Restart', !live, () => fetch(`/api/servers/${s.id}/restart`, { method: 'POST', headers: { 'x-serin': '1' } })),
     b('stop', 'stop', st === 'stopping' ? 'Force stop' : 'Stop', !(live || st === 'stopping'), () => fetch(`/api/servers/${s.id}/${st === 'stopping' ? 'kill' : 'stop'}`, { method: 'POST', headers: { 'x-serin': '1' } })));

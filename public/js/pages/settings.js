@@ -25,7 +25,7 @@ function updatesCard() {
 
 export async function mount() {
   const sys = await get('/api/system');
-  const el = h('div', { class: 'page', style: { maxWidth: '900px' } },
+  const el = h('div', { class: 'page centered', style: { maxWidth: '900px' } },
     h('div', { class: 'sec-title' }, h('h2', {}, 'Settings')),
     h('section', { class: 'card col', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Data folder'),
       h('div', { class: 'row wrap', style: { gap: '10px' } }, h('span', { class: 'mono txt grow' }, sys.dataDir), h('button', { type: 'button', class: 'btn', html: ic('folder') + 'Open', onclick: () => post('/api/open-data').catch(fail) })),

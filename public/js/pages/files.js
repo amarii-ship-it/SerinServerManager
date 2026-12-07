@@ -10,12 +10,19 @@ export async function mount(ctx) {
   let cwd = '';
   let rows = [];
   let selected = null;
+  let picked = new Set();
+  let query = '';
   const el = h('div', { class: 'page' });
-  const crumbs = h('div', { class: 'crumbs' });
+  const crumbs = h('div', { class: 'crumbs grow' });
   const listBox = h('div', { class: 'table' });
+  const bulk = h('div', { class: 'bulkbar hidden' });
+  const findIn = h('input', { type: 'text', 'aria-label': 'Search files' });
+  findIn.addEventListener('input', () => { query = findIn.value.toLowerCase(); render(); });
+  const findBox = h('div', { class: 'search', style: { flex: '0 1 280px', height: '36px' }, html: ic('search') }, findIn);
+  const checkbox = (on, label, onChange) => { const c = h('input', { type: 'checkbox', class: 'ck', 'aria-label': label }); c.checked = on; c.addEventListener('click', (e) => e.stopPropagation()); c.addEventListener('change', () => onChange(c.checked)); return c; };
 
   async function open(path) {
-    cwd = path; selected = null;
+    cwd = path; selected = null; picked = new Set(); query = ''; findIn.value = '';
     try { rows = await get(`/api/servers/${id}/files?path=${encodeURIComponent(cwd)}`); } catch (e) { fail(e); rows = []; }
     render();
   }
@@ -24,26 +31,31 @@ export async function mount(ctx) {
   function render() {
     const parts = cwd ? cwd.split('/') : [];
     crumbs.replaceChildren(h('button', { type: 'button', onclick: () => open('') }, 'Server folder'), ...parts.flatMap((p, i) => [h('span', { class: 'sl' }, '/'), h('button', { type: 'button', onclick: () => open(parts.slice(0, i + 1).join('/')) }, p)]));
+    const shown = rows.filter((f) => !query || f.name.toLowerCase().includes(query));
+    const allOn = shown.length > 0 && shown.every((f) => picked.has(f.name));
     listBox.replaceChildren(
-      h('div', { class: 'frow', style: { color: 'var(--muted)', fontWeight: 600 } }, h('span', {}, 'Name'), h('span', { class: 'sz' }, 'Size'), h('span', { class: 'dt' }, 'Modified'), h('span')),
-      cwd ? h('div', { class: 'frow', ondblclick: () => open(parts.slice(0, -1).join('/')) }, h('span', { class: 'nm', html: ic('folder', 'fold') + '..' }), h('span'), h('span'), h('span')) : null,
-      ...rows.map(fileRow),
-      rows.length ? null : emptyState('folder', 'Empty folder'));
+      h('div', { class: 'frow', style: { color: 'var(--muted)', fontWeight: 600 } }, checkbox(allOn, 'Select all', (on) => { for (const f of shown) on ? picked.add(f.name) : picked.delete(f.name); render(); }), h('span', {}, 'Name'), h('span', { class: 'sz' }, 'Size'), h('span', { class: 'dt' }, 'Modified'), h('span')),
+      cwd && !query ? h('div', { class: 'frow', ondblclick: () => open(parts.slice(0, -1).join('/')) }, h('span'), h('span', { class: 'nm', html: ic('folder', 'fold') + '..' }), h('span'), h('span'), h('span')) : null,
+      ...shown.map(fileRow),
+      rows.length ? (shown.length ? null : h('div', { class: 'empty' }, 'Nothing matches.')) : emptyState('folder', 'Empty folder'));
+    renderBulk();
   }
 
   function fileRow(f) {
     const more = h('button', { type: 'button', class: 'icon-btn', style: { width: '32px', height: '32px' }, 'aria-label': 'More', html: ic('dots') });
-    const r = h('div', { class: 'frow', tabindex: '0' },
+    const r = h('div', { class: 'frow' + (picked.has(f.name) ? ' sel' : ''), tabindex: '0' },
+      checkbox(picked.has(f.name), f.name, (on) => { on ? picked.add(f.name) : picked.delete(f.name); r.classList.toggle('sel', on); renderBulk(); const all = listBox.querySelector('.frow .ck'); if (all) all.checked = rows.filter((x) => !query || x.name.toLowerCase().includes(query)).every((x) => picked.has(x.name)); }),
       h('span', { class: 'nm', html: ic(f.dir ? 'folder' : 'file', f.dir ? 'fold' : '') }),
       h('span', { class: 'sz muted' }, f.dir ? '' : bytes(f.size)), h('span', { class: 'dt muted' }, when(f.mtime)), more);
-    r.firstChild.append(f.name);
+    r.children[1].append(f.name);
     const activate = () => (f.dir ? open(join(f.name)) : edit(join(f.name)));
-    r.addEventListener('click', () => { listBox.querySelectorAll('.frow.sel').forEach((x) => x.classList.remove('sel')); r.classList.add('sel'); selected = f; });
+    r.addEventListener('click', () => { selected = f; });
     r.addEventListener('dblclick', activate);
     r.addEventListener('keydown', (e) => { if (e.key === 'Enter') activate(); if (e.key === 'Delete') del(f); });
     const items = () => [
       { label: f.dir ? 'Open' : 'Edit', run: activate },
-      f.dir ? { label: 'Show in folder', icon: 'folder', run: () => post(`/api/servers/${id}/open`, { path: join(f.name) }).catch(fail) } : { label: 'Download', icon: 'download', run: () => { location.href = `/api/servers/${id}/files/download?path=${encodeURIComponent(join(f.name))}`; } },
+      { label: 'Download', icon: 'download', run: () => { location.href = `/api/servers/${id}/files/download?path=${encodeURIComponent(join(f.name))}`; } },
+      f.dir ? { label: 'Show in folder', icon: 'folder', run: () => post(`/api/servers/${id}/open`, { path: join(f.name) }).catch(fail) } : null,
       { label: 'Rename', icon: 'pencil', run: () => rename(f) },
       '-',
       { label: 'Delete', icon: 'trash', red: true, run: () => del(f) },
@@ -62,7 +74,7 @@ export async function mount(ctx) {
     } catch (e) { fail(e); }
   }
   function rename(f) {
-    const r = [...listBox.querySelectorAll('.frow')].find((x) => x.firstChild.textContent === f.name);
+    const r = [...listBox.querySelectorAll('.frow')].find((x) => x.children[1]?.textContent === f.name);
     const input = h('input', { class: 'in', value: f.name, style: { height: '30px' } });
     const done = async (save) => {
       const n = input.value.trim();
@@ -71,8 +83,30 @@ export async function mount(ctx) {
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
     input.addEventListener('blur', () => done(true));
-    r.firstChild.replaceChildren(input); input.focus(); input.select();
+    r.children[1].replaceChildren(input); input.focus(); input.select();
   }
+  function renderBulk() {
+    bulk.classList.toggle('hidden', !picked.size);
+    if (!picked.size) return;
+    const names = [...picked];
+    bulk.replaceChildren(
+      h('b', { class: 'txt grow' }, `${names.length} selected`),
+      h('button', { type: 'button', class: 'btn small', html: ic('download') + 'Download', onclick: async () => {
+        try {
+          if (names.length === 1 && !rows.find((x) => x.name === names[0])?.dir) { location.href = `/api/servers/${id}/files/download?path=${encodeURIComponent(join(names[0]))}`; return; }
+          const r = await post(`/api/servers/${id}/files/zip`, { paths: names.map(join) });
+          location.href = `/api/tmp/${encodeURIComponent(r.name)}`;
+        } catch (e) { fail(e); }
+      } }),
+      h('button', { type: 'button', class: 'btn small danger', html: ic('trash') + 'Delete', onclick: async () => {
+        const where = cwd; const done = [];
+        for (const n of names) { try { const res = await api('DELETE', `/api/servers/${id}/files?path=${encodeURIComponent(join(n))}`); done.push([res.trash, where ? `${where}/${n}` : n]); } catch (e) { fail(e); } }
+        await open(cwd);
+        toast(`Deleted ${done.length} item${done.length === 1 ? '' : 's'}`, { actions: [{ label: 'Undo', run: async () => { for (const [trash, path] of done) await post(`/api/servers/${id}/files/restore`, { trash, path }).catch(fail); open(cwd); } }] });
+      } }),
+      h('button', { type: 'button', class: 'sq-btn', 'aria-label': 'Clear selection', html: `<svg viewBox="0 0 24 24"><path d="M5 6.4 6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6z"/></svg>`, onclick: () => { picked = new Set(); render(); } }));
+  }
+
   async function newFolder() {
     let n = 'New folder'; let i = 2;
     while (rows.some((r) => r.name === n)) n = `New folder ${i++}`;
@@ -113,7 +147,7 @@ export async function mount(ctx) {
       h('button', { type: 'button', class: 'btn quiet', html: ic('folder') + 'Open folder', onclick: () => post(`/api/servers/${id}/open`, { path: cwd }).catch(fail) }),
       h('button', { type: 'button', class: 'btn quiet', html: ic('plus') + 'New folder', onclick: newFolder }),
       h('button', { type: 'button', class: 'btn primary', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile('', true); if (f?.length) uploadFiles(f); } }))),
-    crumbs, listBox,
+    h('div', { class: 'row', style: { gap: '12px' } }, crumbs, findBox), bulk, listBox,
   ];
   el.append(...browser);
   const mainEl = document.getElementById('main');

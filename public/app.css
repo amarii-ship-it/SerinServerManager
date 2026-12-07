@@ -391,16 +391,14 @@ body.electron .drag{position:fixed;top:0;left:0;right:140px;height:34px;-webkit-
 .daychip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 
 /* ---------- mini power bar ---------- */
-#powerbar{position:fixed;top:10px;right:24px;z-index:30;display:flex;align-items:center;gap:6px;background:var(--side);border:1px solid var(--line2);border-radius:11px;padding:4px 4px 4px 10px}
-body.electron #powerbar{right:156px;top:4px}
-#powerbar .st{display:flex;align-items:center;gap:6px;font:600 12px var(--ui);margin-right:4px}
-#powerbar .st i{width:7px;height:7px;border-radius:50%}
-#powerbar .btn{height:26px;padding:0 10px;border-radius:8px;font-size:12px;gap:5px}
-#powerbar .btn svg.i{width:11px;height:11px}
+#powerbar{position:fixed;top:12px;right:24px;z-index:30;display:flex;align-items:center;gap:4px}
+body.electron #powerbar{right:152px;top:7px}
+#powerbar .btn{height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:700;gap:4px}
+#powerbar .btn svg.i{width:9px;height:9px}
 #powerbar .start{background:var(--accent);color:var(--on-accent)}
 #powerbar .stop{background:var(--err-bg);color:var(--err)}
-body.has-powerbar .page{padding-top:56px}
-body.electron.has-powerbar .page{padding-top:56px}
+body.has-powerbar .page{padding-top:44px}
+body.electron.has-powerbar .page{padding-top:46px}
 
 /* ---------- status block + backup tile ---------- */
 .idle-block{background:var(--inset);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;align-items:center;gap:10px;font:700 15px var(--ui);color:var(--muted)}
@@ -411,4 +409,29 @@ body.electron.has-powerbar .page{padding-top:56px}
 .tile.hoverable:hover{border-color:#3a3275}
 .fitnote{display:flex;align-items:center;gap:10px;background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:10px 14px;color:var(--text);font-weight:600}
 .fitnote svg{width:18px;height:18px}
-body.has-powerbar .browse{padding-top:56px}
+body.has-powerbar .browse{padding-top:44px}
+
+/* Centered pages: title stays at the top, everything else sits in the middle of the window. */
+.page.centered{min-height:100vh}
+.page.centered>:nth-child(2){margin-top:auto}
+.page.centered>:last-child{margin-bottom:auto}
+.page.centered>:first-child:last-child{margin:auto 0}
+
+/* Console page: header, console and performance fit one screen. */
+.screen{display:flex;flex-direction:column;gap:14px;height:calc(100vh - 48px);min-height:600px}
+body.electron .screen{height:calc(100vh - 70px)}
+.screen .cols{flex:1;min-height:0}
+.screen .console{height:auto;min-height:0}
+.screen .side-col{min-height:0;overflow-y:auto}
+.screen .players-card{min-height:140px;overflow-y:auto}
+.screen .perf{margin:0;padding:12px 18px;gap:10px}
+.screen .perf .metric{padding:10px 12px;gap:6px}
+.metric svg.chart{height:48px;border:1px solid var(--line2);border-radius:6px;background:rgba(0,0,0,.18)}
+.frow{grid-template-columns:28px minmax(0,1fr) 110px 170px 40px}
+.frow .ck,.ck{width:16px;height:16px;accent-color:var(--accent);margin:0;cursor:pointer}
+.bulkbar{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--accent);border-radius:12px;padding:8px 10px 8px 16px}
+@media (max-width:900px){.frow{grid-template-columns:28px minmax(0,1fr) 40px}}
+.quote{padding:10px 12px;display:flex;flex-direction:column;gap:8px;color:var(--text2)}
+.quote p{margin:0;line-height:1.5}
+.quote b{color:var(--accent-hi)}
+.quote .cite{align-self:flex-end;color:var(--muted);font-style:italic;font-size:12px}

@@ -72,14 +72,17 @@ export function emptyState(iconName, title, text, action) {
 }
 
 /** Floating panel anchored under an element; closes on outside click. */
+const pops = new Set();
+export function closePopovers() { for (const c of [...pops]) c(); }
 export function popover(anchor, content) {
-  closeMenu();
+  closeMenu(); closePopovers();
   const el = h('div', { class: 'pop', role: 'menu' }, content);
   document.body.append(el);
   const r = anchor.getBoundingClientRect();
   el.style.left = Math.min(r.left, window.innerWidth - el.offsetWidth - 8) + 'px';
   el.style.top = Math.min(r.bottom + 6, window.innerHeight - el.offsetHeight - 8) + 'px';
-  const close = () => { el.remove(); document.removeEventListener('mousedown', out); };
+  const close = () => { el.remove(); document.removeEventListener('mousedown', out); pops.delete(close); };
+  pops.add(close);
   const out = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('mousedown', out));
   el.addEventListener('click', (e) => { if (e.target.closest('button')) close(); });

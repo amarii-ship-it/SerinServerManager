@@ -23,7 +23,7 @@ export function eulaField(onChange) {
 export async function mount(ctx) {
   const { go, refreshState } = ctx;
   if (ctx.home) {
-    const el = h('div', { class: 'page', style: { maxWidth: '760px', paddingTop: '10vh' } },
+    const el = h('div', { class: 'page centered', style: { maxWidth: '760px' } },
       h('div', { class: 'col', style: { alignItems: 'center', gap: '14px', textAlign: 'center' } },
         h('div', { html: logo(48, 70) }),
         h('h1', { style: { font: '800 34px var(--head)' } }, 'Serin Manager'),
@@ -80,7 +80,7 @@ export async function mount(ctx) {
     } catch (e) { fail(e); createBtn.disabled = false; }
   }
 
-  const el = h('div', { class: 'page', style: { maxWidth: '980px' } },
+  const el = h('div', { class: 'page centered', style: { maxWidth: '980px' } },
     h('div', { class: 'sec-title' }, h('h2', {}, 'New server')),
     h('section', { class: 'card col', style: { gap: '14px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Software'), types,
       h('div', { class: 'row wrap', style: { gap: '16px', alignItems: 'flex-end' } }, h('div', { class: 'field' }, h('label', {}, 'Minecraft version'), verSel), loaderField,

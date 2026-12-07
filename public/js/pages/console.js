@@ -263,7 +263,8 @@ export async function mount(ctx) {
         let viz;
         if (view === 'graphs') {
           const pts = m.data.length > 1 ? m.data.map((v, i) => `${(i / (m.data.length - 1) * 100).toFixed(1)},${(32 - Math.max(0, Math.min(1, v)) * 30).toFixed(1)}`).join(' ') : '';
-          viz = h('div', { html: `<svg class="chart" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">${pts ? `<polygon points="0,32 ${pts} 100,32" fill="${color}" opacity=".14"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>` : ''}</svg>` });
+          const grid = [8, 16, 24].map((y) => `<line x1="0" x2="100" y1="${y}" y2="${y}" stroke="rgba(255,255,255,.07)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('') + '<line x1="0" x2="100" y1="31.5" y2="31.5" stroke="rgba(255,255,255,.16)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
+          viz = h('div', { html: `<svg class="chart" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">${grid}${pts ? `<polygon points="0,32 ${pts} 100,32" fill="${color}" opacity=".12"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>` : ''}</svg>` });
         } else viz = h('div', { class: 'progress' }, h('i', { style: { width: `${Math.round(Math.min(1, m.pct) * 100)}%`, background: color } }));
         return h('div', { class: 'metric' + (m.bad ? ' bad' : '') }, h('div', { class: 'row' }, h('span', {}, m.label), h('span', { class: 'v' }, m.value)), viz);
       })));
@@ -272,6 +273,7 @@ export async function mount(ctx) {
   // ---------- config ----------
   const cfgEl = h('div', { class: 'col', style: { gap: '16px' } });
   let advanced = localStorage.advanced === '1';
+  let cfgExpanded = false, cfgQuery = '';
   let pending = {}; let pendingMeta = {};
   const saveBtn = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: save });
   saveBtn.textContent = 'Save';
@@ -345,8 +347,10 @@ export async function mount(ctx) {
     renderMotdPreview();
     const COLORS = [['b', '#55ffff', 'Aqua'], ['6', '#ffaa00', 'Gold'], ['a', '#55ff55', 'Green'], ['9', '#5555ff', 'Blue'], ['d', '#ff55ff', 'Pink'], ['c', '#ff5555', 'Red'], ['e', '#ffff55', 'Yellow'], ['f', '#ffffff', 'White'], ['7', '#aaaaaa', 'Gray'], ['3', '#00aaaa', 'Dark aqua']];
 
-    const gameplay = h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'Gameplay'),
-      h('div', { class: 'kv' },
+    const FRIENDLY = new Set(['gamemode', 'pvp', 'difficulty', 'hardcore', 'max-players', 'allow-flight', 'view-distance', 'spawn-monsters', 'simulation-distance', 'enable-command-block', 'spawn-protection', 'online-mode', 'level-seed', 'level-name', 'server-port', 'motd']);
+    const rawControl = (k) => { const v = String(val(k, '')); return v === 'true' || v === 'false' ? sw(k, v) : /^-?\d+$/.test(v) ? num(k, v) : txt(k, v); };
+    const rawRows = Object.keys({ ...props, ...pending }).filter((k) => !FRIENDLY.has(k)).sort().map((k) => { const row = r(k, rawControl(k)); row.firstChild.classList.add('mono'); row.firstChild.style.fontSize = '12.5px'; row.dataset.raw = '1'; return row; });
+    const friendlyKv = h('div', { class: 'kv' },
         r('Game mode', sel('gamemode', [['survival', 'Survival'], ['creative', 'Creative'], ['adventure', 'Adventure'], ['spectator', 'Spectator']], 'survival')),
         r('PvP', sw('pvp', 'true')),
         r('Difficulty', sel('difficulty', [['peaceful', 'Peaceful'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], 'easy')),
@@ -360,9 +364,28 @@ export async function mount(ctx) {
         r('Spawn protection', num('spawn-protection', 16, 0, 1000)),
         r('Online mode', sw('online-mode', 'true'), 'Requires real Minecraft accounts'),
         r('Seed', txt('level-seed', ''), 'New worlds only'),
-        r('World name', txt('level-name', 'world'))));
+        r('World name', txt('level-name', 'world')));
+    const allKv = h('div', { class: 'kv', style: { marginTop: '6px' } }, rawRows);
+    const findIn = h('input', { type: 'text', value: cfgQuery, 'aria-label': 'Find a setting' });
+    const findBox = h('div', { class: 'search', style: { height: '32px', flex: '0 1 220px', borderRadius: '9px' }, html: ic('search') }, findIn);
+    const filterRows = () => {
+      const q = cfgQuery.trim().toLowerCase();
+      for (const row of [...friendlyKv.children, ...allKv.children]) {
+        const label = (row.firstChild.textContent || '').toLowerCase();
+        const keyHit = row.querySelector('[aria-label]')?.getAttribute('aria-label')?.toLowerCase() || '';
+        const match = !q || label.includes(q) || keyHit.includes(q);
+        row.classList.toggle('hidden', !match || (row.dataset.raw && !cfgExpanded && !q));
+      }
+      allKv.classList.toggle('hidden', !cfgExpanded && !q);
+    };
+    findIn.addEventListener('input', () => { cfgQuery = findIn.value; filterRows(); });
+    const expandBtn = h('button', { type: 'button', class: 'sq-btn', style: { width: '32px', height: '32px', borderRadius: '9px', background: 'var(--raised)' }, 'aria-expanded': String(cfgExpanded), 'data-tip': cfgExpanded ? 'Fewer settings' : 'All settings', html: `<svg viewBox="0 0 24 24">${cfgExpanded ? raw.up : raw.down}</svg>`, onclick: () => { cfgExpanded = !cfgExpanded; renderConfig(); } });
+    const gameplay = h('section', { class: 'card' },
+      h('div', { class: 'row between', style: { marginBottom: '8px', gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Gameplay'), h('div', { class: 'row', style: { gap: '8px' } }, findBox, expandBtn)),
+      friendlyKv, allKv);
+    setTimeout(filterRows);
 
-    const serverCard = h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'Server'),
+    const serverCard = h('section', { class: 'card' }, h('div', { class: 'row between', style: { marginBottom: '8px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Server'), h('span', { class: 'muted', style: { fontSize: '13px', fontWeight: 500 } }, `PC memory: ${Math.round(totalGb)} GB`)),
       h('div', { class: 'col', style: { gap: '14px' } },
         h('div', { class: 'field' }, h('div', { class: 'row between' }, h('label', {}, 'Memory'), memLabel), slider, h('div', { class: 'hint' }, `Recommended: ${rec}. Restart to apply.`)),
         h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 } }, 'Restart after a crash'), switchEl(pendingMeta.autoRestart ?? d.autoRestart, (on) => { if (on === d.autoRestart) delete pendingMeta.autoRestart; else pendingMeta.autoRestart = on; dirty(); })),
@@ -378,7 +401,6 @@ export async function mount(ctx) {
     const parts = [h('div', { class: 'cfg' }, h('div', { class: 'col gameplay', style: { gap: '16px', flex: '1 1 520px' } }, gameplay, serverCard), motdCard)];
 
     if (advanced) {
-      const all = Object.keys({ ...props, ...pending }).sort();
       const jvm = h('input', { class: 'in', value: pendingMeta.jvmArgs ?? d.jvmArgs, placeholder: '' });
       jvm.addEventListener('input', () => { pendingMeta.jvmArgs = jvm.value; dirty(); });
       const jp = h('input', { class: 'in', value: pendingMeta.javaPath ?? d.javaPath });
@@ -387,8 +409,6 @@ export async function mount(ctx) {
         h('div', { class: 'col', style: { gap: '12px' } },
           h('div', { class: 'field' }, h('label', {}, 'Java flags'), jvm),
           h('div', { class: 'field' }, h('label', {}, 'Java path'), jp, h('div', { class: 'hint' }, `Empty uses Java ${d.javaMajor}.`)))));
-      parts.push(h('section', { class: 'card' }, h('h3', { class: 'card-title' }, 'server.properties'),
-        h('div', { class: 'kv' }, all.map((k) => r(k, txt(k, ''))))));
       const del = h('button', { type: 'button', class: 'btn danger', html: ic('trash') + 'Delete server', onclick: async () => {
         if (d.status !== 'offline' && d.status !== 'crashed') return toast('Stop the server first.', { kind: 'err' });
         if (await confirmBig({ title: `Delete ${d.name}?`, body: 'Deletes the server and its world.', confirm: 'Delete server', typeToConfirm: d.name })) {
@@ -404,9 +424,8 @@ export async function mount(ctx) {
 
   // ---------- assemble ----------
   const el = h('div', { class: 'page' },
-    hero,
-    h('div', { class: 'cols' }, consoleBox, h('aside', { class: 'side-col' }, statusBox, tiles, playersCard)),
-    perf, configHead, cfgEl);
+    h('div', { class: 'screen' }, hero, h('div', { class: 'cols' }, consoleBox, h('aside', { class: 'side-col' }, statusBox, tiles, playersCard)), perf),
+    configHead, cfgEl);
   renderHeader(); renderIssues(); renderTiles(); renderPlayers(); renderPerf(); renderConfig();
 
   // Mod count and update count load in the background.

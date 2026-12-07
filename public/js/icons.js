@@ -43,6 +43,8 @@ const P = {
   monitor: '<path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/>',
   wifi: '<path d="M12 4c4 0 7.6 1.6 10.3 4.2l-1.5 1.5A12.5 12.5 0 0 0 12 6a12.5 12.5 0 0 0-8.8 3.7L1.7 8.2A14.5 14.5 0 0 1 12 4zm0 5c2.6 0 5 1 6.7 2.7l-1.5 1.5A7.4 7.4 0 0 0 12 11a7.4 7.4 0 0 0-5.2 2.2l-1.5-1.5A9.4 9.4 0 0 1 12 9zm0 5c1.2 0 2.3.5 3.1 1.3L12 18.4l-3.1-3.1c.8-.8 1.9-1.3 3.1-1.3z"/>',
   zip: '<path fill-rule="evenodd" d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm4 2v2h2V4zm2 2v2h2V6zm-2 2v2h2V8zm2 2v2h2v-2zm-2 2v4h4v-4z"/>',
+  plug: '<path d="M8 2h2v5h4V2h2v5h2a1 1 0 0 1 1 1v3a6 6 0 0 1-5 5.9V22h-2v-5.1A6 6 0 0 1 5 11V8a1 1 0 0 1 1-1h2z"/>',
+  shield: '<path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/>',
   logo: '<path d="M3 3h15v5H8v5h10v15H3v-5h10v-5H3z" fill="#2b2470"/><path d="M1 1h15v5H6v5h10v15H1v-5h10v-5H1z" fill="url(#sgr)"/>',
 };
 export function ic(name, cls = '') {
