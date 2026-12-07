@@ -469,7 +469,7 @@ route('GET', '/api/modrinth/version/:vid/mods', async ({ p }) => {
     const out = files.map((x) => {
       const pid = /\/data\/([A-Za-z0-9]+)\/versions\//.exec((x.downloads || [])[0] || '')?.[1];
       const pr = projects[pid];
-      return { file: x.path.slice(5), title: pr?.title || x.path.slice(5), slug: pr?.slug || null, icon: pr?.icon_url || null, type: pr?.project_type || 'mod', server: x.env?.server !== 'unsupported' };
+      return { id: pr?.id || null, file: x.path.slice(5), title: pr?.title || x.path.slice(5), slug: pr?.slug || null, icon: pr?.icon_url || null, type: pr?.project_type || 'mod', server: x.env?.server !== 'unsupported' };
     }).sort((a, b) => a.title.localeCompare(b.title));
     packModsCache.set(p.vid, out);
     return out;

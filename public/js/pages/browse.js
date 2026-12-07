@@ -378,9 +378,19 @@ export async function mount(ctx) {
       const find = h('input', { type: 'text', 'aria-label': 'Find a mod' });
       const box = h('div', { class: 'search', style: { height: '36px', flex: '1 1 240px' }, html: ic('search') }, find);
       const list = h('div', { class: 'col', style: { gap: '2px' } });
-      const draw = () => { const q = find.value.toLowerCase(); list.replaceChildren(...mods.filter((x) => !q || x.title.toLowerCase().includes(q)).map((x) => h('a', { class: 'row modrow', href: x.slug ? `https://modrinth.com/${x.type}/${x.slug}` : undefined, target: '_blank', rel: 'noopener', style: { gap: '10px', padding: '6px 8px', borderRadius: '8px', color: 'var(--text)' } },
-        x.icon ? h('img', { src: x.icon, alt: '', loading: 'lazy', style: { width: '28px', height: '28px', borderRadius: '6px' } }) : h('span', { style: { width: '28px' } }),
-        h('b', { class: 'grow' }, x.title), x.server ? null : h('span', { class: 'tag' }, 'Client only')))); };
+      // Click: the mod's details in Serin. Right-click: open it on modrinth.com in the browser.
+      const openWeb = (x) => window.open(`https://modrinth.com/${x.type}/${x.slug}`, '_blank');
+      const row = (x) => {
+        const r = h('div', { class: 'row modrow', role: 'button', tabindex: '0', style: { gap: '12px', padding: '8px 10px', borderRadius: '10px', color: 'var(--text)', cursor: x.id ? 'pointer' : 'default' } },
+          x.icon ? h('img', { src: x.icon, alt: '', loading: 'lazy', style: { width: '40px', height: '40px', borderRadius: '9px' } }) : h('span', { style: { width: '40px' } }),
+          h('b', { class: 'grow', style: { fontSize: '15px' } }, x.title), x.server ? null : h('span', { class: 'tag' }, 'Client only'));
+        if (x.id) {
+          r.addEventListener('click', () => details({ id: x.id, slug: x.slug, title: x.title, icon: x.icon, type: x.type, tab: 'mods', categories: [], versions: [] }));
+          r.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Open on Modrinth', icon: 'globe', run: () => openWeb(x) }]); });
+        }
+        return r;
+      };
+      const draw = () => { const q = find.value.toLowerCase(); list.replaceChildren(...mods.filter((x) => !q || x.title.toLowerCase().includes(q)).map(row)); };
       find.addEventListener('input', draw); draw();
       target.replaceChildren(h('div', { class: 'row', style: { gap: '12px', marginBottom: '8px' } }, box, h('span', { class: 'muted' }, `${v.version_number} · ${mods.length} mods`)), list);
     } catch (e) { target.replaceChildren(h('div', { class: 'empty' }, e.message)); }
