@@ -207,7 +207,8 @@ async function updates(server, kind, ctx) {
 
 /** Problems found in installed mods: missing required mods and client-only mods. */
 async function checkMods(server, kind) {
-  const items = (await list(server, kind)).filter((i) => i.enabled);
+  const all = await list(server, kind);
+  const items = all.filter((i) => i.enabled);
   const have = new Set(['minecraft', 'java', 'neoforge', 'forge', 'fml', 'javafml', 'fabricloader', 'fabric-loader', 'quilt_loader', 'mixinextras', 'lowcodefml']);
   for (const it of items) for (const id of [...(it.ids || []), ...(it.provides || [])]) have.add(id);
   if (have.has('fabric-api')) have.add('fabric');
@@ -218,10 +219,16 @@ async function checkMods(server, kind) {
       // fabric-* modules ship inside Fabric API; a missing one means Fabric API is missing.
       const needs = /^fabric-/.test(d.id) && d.id !== 'fabric-language-kotlin' ? 'fabric-api' : d.id;
       if (needs === 'fabric-api' && have.has('fabric-api')) continue;
-      if (!missing.some((x) => x.file === it.file && x.needs === needs)) missing.push({ mod: it.title, file: it.file, needs });
+      if (!missing.some((x) => x.file === it.file && x.needs === needs)) {
+        // A turned-off jar that provides it: offer to turn it on instead of downloading.
+        const off = all.find((o) => !o.enabled && [...(o.ids || []), ...(o.provides || [])].includes(needs));
+        missing.push({ mod: it.title, file: it.file, needs, offFile: off?.file || null });
+      }
     }
   }
-  const clientOnly = items.filter((i) => i.client || i.serverSide === 'unsupported').map((i) => ({ mod: i.title, file: i.file }));
+  // A mod another mod requires is never "client-only", whatever its labels say (e.g. athena, fusion).
+  const needed = new Set(items.flatMap((i) => (i.deps || []).map((d) => d.id)));
+  const clientOnly = items.filter((i) => (i.client || i.serverSide === 'unsupported') && !(i.ids || []).some((x) => needed.has(x))).map((i) => ({ mod: i.title, file: i.file }));
   return { missing, clientOnly };
 }
 

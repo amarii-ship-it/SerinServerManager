@@ -145,7 +145,13 @@ function packTarget(index) {
 /** Download pack files and copy overrides into dir. onProgress(done,total). */
 async function applyMrpack(file, dir, { log = () => {}, onProgress } = {}) {
   const index = await readMrpackIndex(file);
-  const files = (index.files || []).filter((f) => (f.env?.server ?? 'required') !== 'unsupported');
+  // Client-only files are skipped, except mod jars: those come down turned off (.disabled), because
+  // packs sometimes label a library client-only that a server mod still needs. Serin turns those on.
+  const files = (index.files || []).flatMap((f) => {
+    if ((f.env?.server ?? 'required') !== 'unsupported') return [f];
+    if (/^mods\/[^/]+\.jar$/i.test(f.path || '')) return [{ ...f, path: `${f.path}.disabled` }];
+    return [];
+  });
   const { safeTarget } = require('./zip');
   let done = 0;
   const worker = async () => {

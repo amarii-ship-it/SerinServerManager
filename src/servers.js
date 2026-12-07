@@ -385,8 +385,9 @@ async function startChecks(server) {
       const { checkMods } = require('./content');
       const { missing, clientOnly } = await checkMods(server, kind);
       const byNeed = new Map();
-      for (const m of missing) byNeed.set(m.needs, [...(byNeed.get(m.needs) || []), m.mod]);
-      for (const [needs, mods] of byNeed) problems.push({ severity: 'error', title: 'Missing dependency', detail: `${mods.slice(0, 2).join(', ')}${mods.length > 2 ? ` and ${mods.length - 2} more` : ''} ${mods.length === 1 ? 'needs' : 'need'} ${needs}.`, fix: { label: `Find ${needs}`, action: 'find-mod', args: { query: needs } } });
+      const offFor = new Map();
+      for (const m of missing) { byNeed.set(m.needs, [...(byNeed.get(m.needs) || []), m.mod]); if (m.offFile) offFor.set(m.needs, m.offFile); }
+      for (const [needs, mods] of byNeed) problems.push({ severity: 'error', title: 'Missing dependency', detail: `${mods.slice(0, 2).join(', ')}${mods.length > 2 ? ` and ${mods.length - 2} more` : ''} ${mods.length === 1 ? 'needs' : 'need'} ${needs}.`, fix: offFor.has(needs) ? { label: `Turn on ${needs}`, action: 'enable-mod', args: { kind, file: offFor.get(needs) } } : { label: `Install ${needs}`, action: 'install-dep', args: { kind, modId: needs } } });
       if (clientOnly.length === 1) problems.push({ severity: 'error', title: 'Client-only mod', detail: `${clientOnly[0].mod} doesn't run on servers.`, fix: { label: `Disable ${clientOnly[0].mod}`, action: 'disable-mod', args: { kind, file: clientOnly[0].file } } });
       else if (clientOnly.length > 1) problems.push({ severity: 'error', title: `${clientOnly.length} client-only mods`, detail: `${clientOnly.slice(0, 2).map((c) => c.mod).join(', ')} and ${clientOnly.length - 2 > 0 ? `${clientOnly.length - 2} more` : 'others'}.`.replace(' and others.', '.'), fix: { label: 'Disable all', action: 'disable-mods', args: { kind, files: clientOnly.map((c) => c.file) } } });
     } catch (e) { console.error('mod check failed', e); }

@@ -174,6 +174,8 @@ route('POST', '/api/servers/:id/fix', async ({ p, req }) => {
     }
     case 'auto-java': s.javaPath = ''; await servers.saveMeta(s); break;
     case 'disable-mod': await content.setEnabled(s, kindOk(args.kind), args.file, false); servers.clearIssues(p.id, ['crash', 'modload']); break;
+    case 'enable-mod': await content.setEnabled(s, kindOk(args.kind), args.file, true); break;
+    case 'install-dep': await installDependency(s, kindOk(args.kind), String(args.modId || '')); break;
     case 'disable-mods': for (const f of args.files || []) await content.setEnabled(s, kindOk(args.kind), f, false).catch(() => {}); break;
     default: throw httpError(400, 'Unknown fix.');
   }
@@ -219,6 +221,44 @@ async function guardLive(s, ...rels) {
 
 /** Explorer's "Copy as path" wraps paths in quotes. */
 const unquotePath = (p) => (typeof p === 'string' ? p.trim().replace(/^"(.*)"$/, '$1') : p);
+
+/**
+ * Install a missing dependency by its mod id (e.g. "fusion"). Mod ids aren't Modrinth slugs, so try
+ * likely projects (slug match, then search with no client/server filter) and only install one whose
+ * jar really declares that mod id.
+ */
+async function installDependency(s, kind, modId) {
+  if (!/^[a-z0-9_.-]{2,64}$/i.test(modId)) throw httpError(400, 'Bad mod id.');
+  const loaders = installers.TYPES[s.type]?.loaders || [];
+  const candidates = [];
+  // Best source: the Modrinth dependency list of the mods that need it.
+  try {
+    for (const it of await content.list(s, kind)) {
+      if (!it.mr?.versionId || !(it.deps || []).some((d) => d.id === modId)) continue;
+      const v = await modrinth.version(it.mr.versionId);
+      for (const d of v.dependencies || []) if (d.dependency_type === 'required' && d.project_id) candidates.push(d.project_id);
+    }
+  } catch {}
+  try { candidates.push((await modrinth.project(modId)).id); } catch {}
+  try { for (const hit of (await modrinth.search({ query: modId, kind: kind === 'plugins' ? 'plugin' : 'mod', loaders, versions: [s.mc], limit: 8 })).hits) candidates.push(hit.id); } catch {}
+  const dir = await content.contentDir(s, kind);
+  for (const pid of [...new Set(candidates)].slice(0, 16)) {
+    const v = await modrinth.bestVersion(pid, { loaders, mc: s.mc }).catch(() => null);
+    if (!v) continue;
+    const f = modrinth.primaryFile(v);
+    const probe = path.join(DIRS.tmp, `probe-${crypto.randomUUID()}.jar`);
+    try {
+      await require('./util').download(f.url, probe, { sha1: f.hashes.sha1 });
+      const meta = await content.scanJar(probe);
+      if ([...(meta.ids || []), ...(meta.provides || [])].includes(modId)) {
+        await fsp.mkdir(dir, { recursive: true });
+        await modrinth.installWithDeps({ projectId: pid, versionId: v.id }, dir, { loaders, mc: s.mc, installed: (await content.list(s, kind)).filter((i) => i.mr).map((i) => i.mr.projectId) });
+        return;
+      }
+    } finally { await fsp.rm(probe, { force: true }).catch(() => {}); }
+  }
+  throw httpError(404, `Couldn't find ${modId} for ${installers.TYPES[s.type]?.label} ${s.mc} on Modrinth.`);
+}
 
 // ---------- files ----------
 /** Names Windows Explorer and Java can't handle: reserved device names, trailing dot or space. */

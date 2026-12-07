@@ -34,6 +34,12 @@ async function disableClientMods(server, task) {
   const kind = installers.TYPES[server.type]?.content;
   if (kind !== 'mods') return 0;
   const content = require('./content');
+  for (let round = 0; round < 5; round++) {
+    const { missing } = await content.checkMods(server, kind).catch(() => ({ missing: [] }));
+    const turnOn = [...new Set(missing.filter((m) => m.offFile).map((m) => m.offFile))];
+    if (!turnOn.length) break;
+    for (const f of turnOn) { await content.setEnabled(server, kind, f, true).catch(() => {}); task?.log(`Turned on ${f.replace(/\.disabled$/, '')}: a server mod needs it`); }
+  }
   const { clientOnly } = await content.checkMods(server, kind).catch(() => ({ clientOnly: [] }));
   for (const c of clientOnly) await content.setEnabled(server, kind, c.file, false).catch(() => {});
   if (clientOnly.length) task?.log(`Turned off ${clientOnly.length} client-only mods`);
@@ -411,4 +417,4 @@ async function copyBack(testId, task) {
   return { id: real.id };
 }
 
-module.exports = { create, inspect, importServer, createFromModpack, updatePack, changeSoftware, exportMrpack, writeEula, DEFAULT_MEMORY, dedupeMods, testCopy, copyBack };
+module.exports = { create, inspect, importServer, createFromModpack, updatePack, changeSoftware, exportMrpack, writeEula, DEFAULT_MEMORY, dedupeMods, testCopy, copyBack, disableClientMods };
