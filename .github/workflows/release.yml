@@ -33,16 +33,6 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Tag v${{ steps.check.outputs.version }}
-        if: steps.check.outputs.skip == 'false'
-        shell: bash
-        run: |
-          t="v${{ steps.check.outputs.version }}"
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null; then
-            git tag "$t" && git push origin "$t"
-          fi
       - uses: actions/setup-node@v4
         if: steps.check.outputs.skip == 'false'
         with:
@@ -50,8 +40,16 @@ jobs:
           cache: npm
       - run: npm ci
         if: steps.check.outputs.skip == 'false'
-      - name: Build and publish v${{ steps.check.outputs.version }}
+      - name: Build installer
         if: steps.check.outputs.skip == 'false'
-        run: npx electron-builder --win --x64 --publish always
+        run: npx electron-builder --win --x64 --publish never
+      - name: Publish v${{ steps.check.outputs.version }}
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          t="v${{ steps.check.outputs.version }}"
+          cd dist
+          gh release create "$t" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$t" --notes "$(git log -1 --pretty=%s)" \
+            ./*.exe ./*.exe.blockmap ./latest.yml
