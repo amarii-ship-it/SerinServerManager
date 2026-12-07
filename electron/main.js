@@ -97,7 +97,7 @@ const anyRunning = () => require('../src/servers').runningIds().length > 0;
 
 async function wakeServers() {
   const servers = require('../src/servers');
-  for (const id of await servers.listIds()) { const s = await servers.load(id).catch(() => null); if (s?.wakeOnJoin) return true; }
+  for (const id of await servers.listIds()) { const s = await servers.load(id).catch(() => null); if (s && servers.wakeOn(s)) return true; }
   return false;
 }
 function showWindow() {

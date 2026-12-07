@@ -43,6 +43,9 @@ async function listIds() {
 }
 
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+// Wake on join is on unless turned off; with it on, an empty server stops after an hour unless set.
+const wakeOn = (s) => s.wakeOnJoin !== false;
+const idleMinutes = (s) => (s.idleStopMinutes != null ? Number(s.idleStopMinutes) || 0 : wakeOn(s) ? 60 : 0);
 
 async function load(id) {
   if (!ID_RE.test(id)) throw httpError(404, 'No such server.');
@@ -140,7 +143,7 @@ async function details(id) {
   const s = await summary(server);
   return {
     ...s, address: `${lanAddress()}:${s.port}`, javaMajor: server.javaMajor, javaVersion: server.javaVersion || null, javaPath: server.javaPath || '', jvmArgs: server.jvmArgs || '',
-    autoRestart: !!server.autoRestart, wakeOnJoin: !!server.wakeOnJoin, idleStopMinutes: Number(server.idleStopMinutes) || 0, asleep: require('./sleep').asleep(server.id), wakeError: server.wakeOnJoin ? require('./sleep').wakeError(server.id) : null, banner: server.banner || 'random', backupEveryHours: server.backupEveryHours || 0, backupKeep: server.backupKeep || 10,
+    autoRestart: !!server.autoRestart, wakeOnJoin: wakeOn(server), idleStopMinutes: idleMinutes(server), asleep: require('./sleep').asleep(server.id), wakeError: wakeOn(server) ? require('./sleep').wakeError(server.id) : null, banner: server.banner || 'random', backupEveryHours: server.backupEveryHours || 0, backupKeep: server.backupKeep || 10,
     logs: r.logs.slice(-800), players: playersList(r), samples: r.samples, tps: r.tps, issues: r.issues, dir: server.dir,
   };
 }
@@ -588,6 +591,6 @@ async function stopAll() {
 
 module.exports = {
   listIds, load, saveMeta, newId, summary, details, readProps, updateProperties, lanAddress,
-  start, stop, restart, kill, command, commandAndWait, isRunning, runningIds, stopAll, withBusy, startChecks, nextFreePort,
+  start, stop, restart, kill, command, commandAndWait, isRunning, runningIds, stopAll, withBusy, wakeOn, idleMinutes, startChecks, nextFreePort,
   addIssue, dismissIssue, clearIssues, panelLog, rt, setStatus, metaFile,
 };

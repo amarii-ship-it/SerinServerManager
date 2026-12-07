@@ -143,7 +143,7 @@ async function wanted(id) {
   const st = servers.rt(id).status;
   if (st !== 'offline' && st !== 'crashed') return null;
   const s = await servers.load(id).catch(() => null);
-  if (!s || !s.wakeOnJoin || servers.isRunning(id)) return null;
+  if (!s || !servers.wakeOn(s) || servers.isRunning(id)) return null;
   const props = await servers.readProps(s).catch(() => ({}));
   // No server-ip: listen on '::', which takes IPv4 and IPv6 like the real server does.
   // "localhost" often resolves to ::1 on Windows, and a 0.0.0.0 listener refuses it.
@@ -193,7 +193,7 @@ async function idleTick() {
     if (r.status !== 'online') continue;
     if (r.players.size) { lastActive.set(id, Date.now()); continue; }
     const s = await servers.load(id).catch(() => null);
-    const mins = Number(s?.idleStopMinutes) || 0;
+    const mins = s ? servers.idleMinutes(s) : 0;
     if (!mins) continue;
     const since = Math.max(lastActive.get(id) || 0, onlineSince.get(id) || Date.now());
     if (Date.now() - since >= mins * 60000) {
