@@ -463,6 +463,7 @@ async function start(id, { skipChecks = false } = {}) {
   }
 }
 
+const JVM_FATAL = /Invalid or corrupt jarfile|Unable to access jarfile|Could not find or load main class|UnsupportedClassVersionError|has been compiled by a more recent version|Error occurred during initialization of VM|Could not reserve enough space|FAILED TO BIND TO PORT/i;
 async function onExit(id, code, signal) {
   const r = rt(id);
   r.proc = null;
@@ -471,7 +472,8 @@ async function onExit(id, code, signal) {
   const expected = r.stopRequested;
   // Exit code 0 during startup (world locked, bad config) is a failed start, not a clean stop.
   if (expected || (code === 0 && r.status !== 'starting')) {
-    panelLog(id, 'Server stopped');
+    // A kill isn't a clean stop: say so, since the world may not have saved.
+    if (r.forced) { r.forced = false; panelLog(id, 'Server force-stopped. Unsaved progress may be lost.', 'WARN'); } else panelLog(id, 'Server stopped');
     setStatus(id, 'offline');
     if (r.restartAfterStop) { r.restartAfterStop = false; start(id, { skipChecks: true }).catch(() => {}); }
     return;
@@ -498,7 +500,8 @@ async function onExit(id, code, signal) {
   addIssue(id, {
     key: 'crash', severity: 'error', area: report?.suspects?.length ? 'mods' : 'console', title: 'Server crashed',
     detail: report?.suspects?.length ? `Suspected: ${report.suspects.map((s) => s.name).join(', ')}.` : report?.description || `Exit code ${code ?? signal}.`,
-    lines: r.logs.filter((l) => l.level === 'ERROR' && !l.cont && l.kind !== 'panel').slice(-3).map((l) => `${l.time} ${l.text}`), actions,
+    // This run only, and Java's own fatal lines (corrupt jar, wrong Java) even though they log as plain text.
+    lines: r.logs.filter((l) => l.t >= (r.startedAt || 0) && l.kind !== 'panel' && !l.cont && (l.level === 'ERROR' || JVM_FATAL.test(l.text))).slice(-3).map((l) => `${l.time} ${l.text}`), actions,
   });
   // Auto restart, at most 3 times in 10 minutes.
   r.crashes = r.crashes.filter((t) => Date.now() - t < 10 * 60e3);
@@ -535,7 +538,8 @@ async function stop(id, { keepRestart = false } = {}) {
   setStatus(id, 'stopping');
   try { if (r.proc.stdin.writable) r.proc.stdin.write('stop\n'); } catch {}
   const proc = r.proc;
-  setTimeout(() => { if (r.proc === proc) { panelLog(id, 'Stop timed out. Forcing.', 'WARN'); proc.kill('SIGKILL'); } }, 90000);
+  // Big modded worlds on slow disks can take minutes to save; only force after 5 quiet-ish minutes.
+  setTimeout(() => { if (r.proc === proc) { panelLog(id, 'Stop took over 5 minutes. Forcing.', 'WARN'); r.forced = true; proc.kill('SIGKILL'); } }, 300000);
 }
 
 async function restart(id) {
@@ -549,7 +553,7 @@ async function restart(id) {
 function kill(id) {
   const r = rt(id);
   r.restartAfterStop = false;
-  if (r.proc) { r.stopRequested = true; r.proc.kill('SIGKILL'); } else if (r.starting) r.cancelStart = true;
+  if (r.proc) { r.stopRequested = true; r.forced = true; r.proc.kill('SIGKILL'); } else if (r.starting) r.cancelStart = true;
 }
 
 function command(id, cmd) {
@@ -585,7 +589,7 @@ async function stopAll() {
     if (!r.proc) { stop(id); return resolve(); }
     r.proc.once('exit', resolve);
     stop(id);
-    setTimeout(resolve, 100000); // longer than stop()'s 90 s force-kill, so saves can finish
+    setTimeout(resolve, 310000); // longer than stop()'s 5 min force-kill, so saves can finish
   })));
 }
 

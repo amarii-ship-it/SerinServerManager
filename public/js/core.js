@@ -355,3 +355,9 @@ export function setLeaveGuard(fn, keep = () => false) { leaveGuard = fn; keepFor
 export const isDirty = (hash) => !!leaveGuard && !keepFor(hash) && !!leaveGuard();
 export const keepsGuard = (hash) => !!leaveGuard && keepFor(hash);
 export function clearLeaveGuard() { leaveGuard = null; keepFor = () => false; }
+
+/** Force stop kills the server mid-save; always ask, from every Stop button. */
+export async function forceStop(id) {
+  const ok = await confirmBig({ title: 'Force stop?', body: 'The server is still saving. Forcing it can lose recent progress or damage the world.', confirm: 'Force stop', danger: true });
+  if (ok) await api('POST', `/api/servers/${id}/kill`).catch(fail);
+}

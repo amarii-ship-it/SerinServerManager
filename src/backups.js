@@ -28,9 +28,11 @@ async function create(id, opts = {}) {
   backingUp.add(id);
   try { return await createNow(id, opts); } finally { backingUp.delete(id); }
 }
-async function createNow(id, { auto = false, task, label = '' } = {}) {
+async function createNow(id, { auto = false, task, label = '', prune: doPrune = true } = {}) {
   const server = await servers.load(id);
-  const running = servers.isRunning(id) && servers.rt(id).status === 'online';
+  const st = servers.rt(id).status;
+  if (st === 'starting' || st === 'stopping') throw httpError(409, `Wait until the server is ${st === 'starting' ? 'online' : 'stopped'}: the world is being written.`);
+  const running = servers.isRunning(id) && st === 'online';
   let saved = true;
   await checkSpace(server, id);
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -58,7 +60,7 @@ async function createNow(id, { auto = false, task, label = '' } = {}) {
     const missing = res.skipped.filter((r) => !/(^|\/)(logs|crash-reports)\//.test(r));
     server.lastBackup = Date.now();
     await servers.saveMeta(server);
-    await prune(id, server.backupKeep || 10);
+    if (doPrune) await prune(id, server.backupKeep || 10);
     const warning = missing.length ? `Backup is missing ${missing.length} file${missing.length === 1 ? '' : 's'} that were in use: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}` : (running && !saved ? 'Minecraft did not confirm the save before this backup.' : null);
     return { file, skipped: res.skipped, warning };
   } finally {
@@ -97,15 +99,24 @@ async function restoreNow(id, file, { task } = {}) {
   await verifyZip(src).catch((e) => { throw httpError(409, `This backup is damaged, so nothing was changed: ${e.message}`); });
   // Back up the current state first, so the restore itself can be undone.
   task?.log('Backing up the current world first');
-  const safety = await createNow(id, { auto: true, task, label: 'before-restore' });
+  // Not pruned now: cleanup could delete the very backup being restored.
+  if (backingUp.has(id)) throw httpError(409, 'A backup is already running.');
+  backingUp.add(id);
+  let safety;
+  try { safety = await createNow(id, { auto: true, task, label: 'before-restore', prune: false }); } finally { backingUp.delete(id); }
   const staging = server.dir + '.restoring';
   const old = server.dir + '.before-restore';
   await fsp.rm(staging, { recursive: true, force: true });
   task?.log('Unpacking backup');
   await extractZip(src, staging, { onProgress: (d, t) => task?.progress(d, t) });
-  // Keep the current panel settings (name, memory) over the backup's copy.
+  // Keep the current panel settings (name, memory, schedules), but the software (version, loader,
+  // launch command, Java, pack) must match the files that came back, or the server won't start.
   await fsp.mkdir(path.join(staging, '.serin'), { recursive: true });
-  await fsp.copyFile(servers.metaFile(server.dir), servers.metaFile(staging));
+  const current = JSON.parse(await fsp.readFile(servers.metaFile(server.dir), 'utf8'));
+  const fromBackup = await fsp.readFile(servers.metaFile(staging), 'utf8').then(JSON.parse).catch(() => null);
+  const merged = { ...current };
+  if (fromBackup) for (const k of ['type', 'mc', 'loader', 'launch', 'javaMajor', 'javaVersion', 'javaPath', 'pack']) { if (k in fromBackup) merged[k] = fromBackup[k]; else delete merged[k]; }
+  await fsp.writeFile(servers.metaFile(staging), JSON.stringify(merged, null, 2));
   await fsp.rm(old, { recursive: true, force: true });
   await fsp.rename(server.dir, old);
   try {

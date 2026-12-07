@@ -181,6 +181,20 @@ route('POST', '/api/servers/:id/icon', async ({ p, req }) => {
   return { ok: true };
 });
 
+/**
+ * While a server runs, its world, jar and libraries are in use: deleting, renaming, replacing or
+ * restoring them makes Minecraft write a fresh world or crash. Refuse, and say why.
+ */
+async function guardLive(s, ...rels) {
+  if (!servers.isRunning(s.id)) return;
+  const level = (await servers.readProps(s))['level-name'] || 'world';
+  const live = [level, `${level}_nether`, `${level}_the_end`, 'server.jar', 'libraries', 'mods', 'plugins'];
+  for (const rel of rels) {
+    const top = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/')[0];
+    if (!top || live.includes(top)) throw httpError(409, `Stop the server to change ${top || 'the server folder'}.`);
+  }
+}
+
 /** Explorer's "Copy as path" wraps paths in quotes. */
 const unquotePath = (p) => (typeof p === 'string' ? p.trim().replace(/^"(.*)"$/, '$1') : p);
 
@@ -221,16 +235,27 @@ route('PUT', '/api/servers/:id/files/content', async ({ p, url, req }) => {
 route('POST', '/api/servers/:id/files/upload', async ({ p, url, req }) => {
   const s = await servers.load(p.id);
   const name = okName(path.basename(url.searchParams.get('name') || 'upload'));
-  const f = safeJoin(s.dir, path.join(url.searchParams.get('path') || '', name));
+  const rel = path.join(url.searchParams.get('path') || '', name);
+  const f = safeJoin(s.dir, rel);
   await fsp.mkdir(path.dirname(f), { recursive: true });
-  await pipeline(req, fs.createWriteStream(f));
-  return { ok: true };
+  // Upload to a temp file: an interrupted upload must never leave a half-written jar or world file.
+  const tmp = `${f}.${Math.random().toString(36).slice(2, 8)}.uploading`;
+  try { await pipeline(req, fs.createWriteStream(tmp)); } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
+  // Replacing a file: the old one goes to the trash, so an overwrite can be undone.
+  let replaced = null;
+  if (await exists(f)) {
+    try { await guardLive(s, rel); } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
+    replaced = await trash.put(s, rel.replace(/\\/g, '/'));
+  }
+  await fsp.rename(tmp, f);
+  return { ok: true, replaced };
 });
 route('POST', '/api/servers/:id/files/mkdir', async ({ p, req }) => { const s = await servers.load(p.id); const rel = String((await body(req)).path || ''); okName(path.basename(rel)); await fsp.mkdir(safeJoin(s.dir, rel), { recursive: true }); return { ok: true }; });
 route('POST', '/api/servers/:id/files/rename', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
   okName(path.basename(String(b.to || '')));
+  await guardLive(s, b.from, b.to);
   const from = safeJoin(s.dir, b.from); const to = safeJoin(s.dir, b.to);
   // Renaming onto an existing name would silently replace it (case-only renames are fine).
   if (from.toLowerCase() !== to.toLowerCase() && (await exists(to))) throw httpError(409, `${path.basename(to)} already exists.`);
@@ -239,9 +264,16 @@ route('POST', '/api/servers/:id/files/rename', async ({ p, req }) => {
 });
 route('DELETE', '/api/servers/:id/files', async ({ p, url }) => {
   const s = await servers.load(p.id);
+  await guardLive(s, url.searchParams.get('path'));
   return { ok: true, trash: await trash.put(s, url.searchParams.get('path') || '') };
 });
-route('POST', '/api/servers/:id/files/restore', async ({ p, req }) => trash.restore(await servers.load(p.id), (await body(req)).trash));
+route('POST', '/api/servers/:id/files/restore', async ({ p, req }) => {
+  const s = await servers.load(p.id);
+  const entry = (await body(req)).trash;
+  const item = (await trash.list(p.id)).find((x) => x.entry === entry);
+  if (item) await guardLive(s, item.path);
+  return trash.restore(s, entry);
+});
 route('GET', '/api/servers/:id/trash', ({ p }) => trash.list(p.id));
 route('DELETE', '/api/servers/:id/trash', ({ p }) => trash.empty(p.id));
 route('DELETE', '/api/servers/:id/trash/:entry', ({ p }) => trash.remove(p.id, p.entry));
@@ -402,8 +434,12 @@ route('GET', '/api/versions/:type', ({ p, url }) => installers.listVersions(p.ty
 route('GET', '/api/loaders/:type/:mc', ({ p }) => installers.listLoaderVersions(p.type, decodeURIComponent(p.mc)));
 route('POST', '/api/servers/:id/software', async ({ p, req }) => {
   const b = await body(req);
+  if (servers.isRunning(p.id)) throw httpError(409, 'Stop the server first.');
+  const cur = await servers.load(p.id);
+  const downgrade = cur.mc && b.mc && require('./util').compareMc(b.mc, cur.mc) < 0;
   return task('Changing server software', p.id, async (t) => {
-    if (b.backup !== false) { t.log('Backing up first'); await backups.create(p.id, { task: t }); }
+    // A downgrade always gets a backup, even with "Back up first" off.
+    if (b.backup !== false || downgrade) { t.log('Backing up first'); await backups.create(p.id, { task: t }); }
     return creator.changeSoftware(p.id, b, t);
   });
 });

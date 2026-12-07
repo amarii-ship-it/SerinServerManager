@@ -1,5 +1,5 @@
 // Console page: header, live console, problems, players, performance, then Config below it.
-import { store, get, post, api, h, icon, unsavedNotice, setLeaveGuard, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
+import { store, forceStop, get, post, api, h, icon, unsavedNotice, setLeaveGuard, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { softwareTile, softwareGlyph } from '../software.js';
 import { startServer } from '../startcheck.js';
@@ -26,7 +26,7 @@ export async function mount(ctx) {
   const meta = h('div', { class: 'meta' });
   const bStart = h('button', { type: 'button', class: 'btn big start', html: ic('play') + 'Start', onclick: () => startServer(id, { onFindMod: (q) => go(`#/s/${id}/browse/${kind || 'datapacks'}/q:${encodeURIComponent(q)}`) }) });
   const bRestart = h('button', { type: 'button', class: 'btn big', html: ic('restart') + 'Restart', onclick: () => post(`/api/servers/${id}/restart`).catch(fail) });
-  const bStop = h('button', { type: 'button', class: 'btn big stop', html: ic('stop') + 'Stop', onclick: () => (d.status === 'stopping' ? post(`/api/servers/${id}/kill`) : post(`/api/servers/${id}/stop`)).catch(fail) });
+  const bStop = h('button', { type: 'button', class: 'btn big stop', html: ic('stop') + 'Stop', onclick: () => (d.status === 'stopping' ? forceStop(id) : post(`/api/servers/${id}/stop`).catch(fail)) });
   const addrBtn = h('button', { type: 'button', class: 'btn small quiet addr', 'data-tip': 'Copy address', onclick: () => copy(d.address) });
   const hero = h('section', { class: 'card hero', id: 'console' },
     h('div', { class: 'left' }, iconBtn, h('div', { class: 'col', style: { gap: '6px', minWidth: 0 } }, h('div', { class: 'row wrap', style: { gap: '10px' } }, title, chip), meta)),
@@ -395,9 +395,9 @@ export async function mount(ctx) {
         r('Simulation distance', num('simulation-distance', 10, 2, 32)),
         r('Command blocks', sw('enable-command-block', 'false')),
         r('Spawn protection', num('spawn-protection', 16, 0, 1000)),
-        r('Online mode', sw('online-mode', 'true'), 'Requires real Minecraft accounts'),
+        r('Online mode', sw('online-mode', 'true'), 'Off: players get new inventories'),
         r('Seed', txt('level-seed', ''), 'New worlds only'),
-        r('World name', txt('level-name', 'world')));
+        r('World name', txt('level-name', 'world'), 'A new name starts a new world'));
     const allKv = h('div', { class: 'kv', style: { marginTop: '6px' } }, rawRows);
     const findIn = h('input', { type: 'text', value: cfgQuery, 'aria-label': 'Find a setting' });
     const findBox = h('div', { class: 'search', style: { height: '32px', flex: '0 1 220px', borderRadius: '9px' }, html: ic('search') }, findIn);

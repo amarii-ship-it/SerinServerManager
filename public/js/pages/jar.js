@@ -1,5 +1,5 @@
 // Server JAR: which server software and version runs, and switching it.
-import { get, post, api, h, switchEl, toast, fail, trackTask, TYPE_LABEL } from '../core.js';
+import { get, post, api, h, switchEl, toast, fail, trackTask, confirmBig, TYPE_LABEL } from '../core.js';
 import { softwareTile, GRASS_SVG } from '../software.js';
 import { ic } from '../icons.js';
 
@@ -47,7 +47,9 @@ export async function mount(ctx) {
   const cmp = (a, b) => { const pa = a.split('.').map(Number), pb = b.split('.').map(Number); for (let i = 0; i < 4; i++) { const x = (pa[i] || 0) - (pb[i] || 0); if (x) return x; } return 0; };
   function check() {
     const same = type === d.type && mc === d.mc && (loader || null) === (d.loader || null);
-    apply.disabled = same;
+    // Same choice = reinstall, the way to repair a broken server jar.
+    apply.disabled = false;
+    apply.textContent = same ? 'Reinstall' : 'Apply';
     const msgs = [];
     if (cmp(mc, d.mc) < 0) msgs.push('Older Minecraft versions can break existing worlds.');
     if (type !== d.type && ['fabric', 'forge', 'neoforge'].includes(d.type)) msgs.push(`Your ${d.typeLabel} mods won't load on ${TYPE_LABEL[type]}.`);
@@ -55,8 +57,11 @@ export async function mount(ctx) {
   }
   async function run() {
     if (!['offline', 'crashed'].includes(d.status)) return toast('Stop the server first.', { kind: 'err' });
+    // Going back a Minecraft version can delete parts of the world; ask, and always back up.
+    const down = cmp(mc, d.mc) < 0;
+    if (down && !(await confirmBig({ title: `Downgrade to ${mc}?`, body: `This world was last played on ${d.mc}. Older versions can delete newer blocks and areas. A backup is made first.`, confirm: 'Downgrade', danger: true, typeToConfirm: mc }))) return;
     apply.disabled = true;
-    try { trackTask(await post(`/api/servers/${id}/software`, { type, mc, loader, backup }), { doneText: `Now running ${TYPE_LABEL[type]} ${mc}`, onDone: async () => { await refreshState(); location.reload(); } }); } catch (e) { fail(e); apply.disabled = false; }
+    try { trackTask(await post(`/api/servers/${id}/software`, { type, mc, loader, backup: backup || down }), { doneText: `Now running ${TYPE_LABEL[type]} ${mc}`, onDone: async () => { await refreshState(); location.reload(); } }); } catch (e) { fail(e); apply.disabled = false; }
   }
 
   const javaHead = h('b', { class: 'txt', style: { font: '800 20px var(--head)' } });
