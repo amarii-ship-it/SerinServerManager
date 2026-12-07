@@ -75,7 +75,7 @@ ipcMain.handle('install-update', async () => {
   if (updateState.status !== 'ready') return;
   quitting = true;
   await engine.stopAll();
-  updater.quitAndInstall(false, true);
+  updater.quitAndInstall(true, true); // silent install, then reopen
 });
 
 ipcMain.handle('pick-folder', async () => {

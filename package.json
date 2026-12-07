@@ -43,10 +43,13 @@
       "icon": "build/icon.png"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
       "shortcutName": "Serin Server Manager",
-      "artifactName": "Serin-Server-Manager-Setup-${version}.${ext}"
+      "artifactName": "Serin-Server-Manager-Setup-${version}.${ext}",
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false
     },
     "mac": {
       "target": [
