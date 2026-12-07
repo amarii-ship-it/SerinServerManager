@@ -1,5 +1,5 @@
 // Files: browse, edit text files, upload, rename, delete with undo.
-import { get, post, api, h, emptyState, icon, bytes, when, menu, toast, fail, upload, pickFile } from '../core.js';
+import { get, post, api, h, emptyState, unsavedNotice, confirmBig, twoClick, plural, icon, bytes, when, menu, toast, fail, upload, pickFile } from '../core.js';
 import { ic } from '../icons.js';
 
 export const key = 'files';
@@ -21,7 +21,9 @@ export async function mount(ctx) {
   const findBox = h('div', { class: 'search', style: { flex: '0 1 280px', height: '36px' }, html: ic('search') }, findIn);
   const checkbox = (on, label, onChange) => { const c = h('input', { type: 'checkbox', class: 'ck', 'aria-label': label }); c.checked = on; c.addEventListener('click', (e) => e.stopPropagation()); c.addEventListener('change', () => onChange(c.checked)); return c; };
 
+  let mode = 'files';
   async function open(path) {
+    mode = 'files'; trashBtn.classList.remove('on');
     cwd = path; selected = null; picked = new Set(); query = ''; findIn.value = '';
     try { rows = await get(`/api/servers/${id}/files?path=${encodeURIComponent(cwd)}`); } catch (e) { fail(e); rows = []; }
     render();
@@ -65,14 +67,23 @@ export async function mount(ctx) {
     return r;
   }
 
-  async function del(f) {
-    try {
-      const res = await api('DELETE', `/api/servers/${id}/files?path=${encodeURIComponent(join(f.name))}`);
-      const where = cwd;
-      await open(cwd);
-      toast(`Deleted ${f.name}`, { actions: [{ label: 'Undo', run: async () => { try { await post(`/api/servers/${id}/files/restore`, { trash: res.trash, path: where ? `${where}/${f.name}` : f.name }); open(cwd); } catch (e) { fail(e); } } }] });
-    } catch (e) { fail(e); }
+  // Deletes go to the server's trash. Undo and Ctrl+Z put the last batch back.
+  const undoStack = [];
+  async function undoLast() {
+    const batch = undoStack.pop();
+    if (!batch) return;
+    for (const entry of batch) await post(`/api/servers/${id}/files/restore`, { trash: entry }).catch(fail);
+    if (mode === 'files') open(cwd); else showTrash();
   }
+  async function deleteNames(names) {
+    const done = [];
+    for (const n of names) { try { done.push((await api('DELETE', `/api/servers/${id}/files?path=${encodeURIComponent(join(n))}`)).trash); } catch (e) { fail(e); } }
+    if (!done.length) return;
+    undoStack.push(done);
+    await open(cwd);
+    toast(done.length === 1 ? `Moved ${names[0]} to trash` : `Moved ${plural(done.length, 'item')} to trash`, { actions: [{ label: 'Undo', run: () => { const i = undoStack.indexOf(done); if (i >= 0) { undoStack.splice(i, 1); undoStack.push(done); undoLast(); } } }] });
+  }
+  const del = (f) => deleteNames([f.name]);
   function rename(f) {
     const r = [...listBox.querySelectorAll('.frow')].find((x) => x.children[1]?.textContent === f.name);
     const input = h('input', { class: 'in', value: f.name, style: { height: '30px' } });
@@ -99,10 +110,8 @@ export async function mount(ctx) {
         } catch (e) { fail(e); }
       } }),
       h('button', { type: 'button', class: 'btn small danger', html: ic('trash') + 'Delete', onclick: async () => {
-        const where = cwd; const done = [];
-        for (const n of names) { try { const res = await api('DELETE', `/api/servers/${id}/files?path=${encodeURIComponent(join(n))}`); done.push([res.trash, where ? `${where}/${n}` : n]); } catch (e) { fail(e); } }
-        await open(cwd);
-        toast(`Deleted ${done.length} item${done.length === 1 ? '' : 's'}`, { actions: [{ label: 'Undo', run: async () => { for (const [trash, path] of done) await post(`/api/servers/${id}/files/restore`, { trash, path }).catch(fail); open(cwd); } }] });
+        if (names.length > 1 && !(await confirmBig({ title: `Delete ${plural(names.length, 'item')}?`, body: 'They stay in the trash for 7 days.', confirm: 'Delete' }))) return;
+        deleteNames(names);
       } }),
       h('button', { type: 'button', class: 'sq-btn', 'aria-label': 'Clear selection', html: `<svg viewBox="0 0 24 24"><path d="M5 6.4 6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6z"/></svg>`, onclick: () => { picked = new Set(); render(); } }));
   }
@@ -131,19 +140,53 @@ export async function mount(ctx) {
     let saved = text;
     const saveBtn = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: save });
     saveBtn.textContent = 'Save';
-    area.addEventListener('input', () => { saveBtn.disabled = area.value === saved; });
+    const notice = unsavedNotice({ onSave: () => save(), onDiscard: () => { area.value = saved; area.dispatchEvent(new Event('input')); } });
+    area.addEventListener('input', () => { saveBtn.disabled = area.value === saved; notice.show(!saveBtn.disabled); });
     area.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
       if (e.key === 'Tab') { e.preventDefault(); area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); }
     });
-    async function save() { try { await api('PUT', `/api/servers/${id}/files/content?path=${encodeURIComponent(path)}`, { text: area.value }); saved = area.value; saveBtn.disabled = true; toast('Saved', { kind: 'ok', timeout: 1500 }); } catch (e) { fail(e); } }
-    const back = () => { if (area.value !== saved && !confirm('Discard unsaved changes?')) return; el.replaceChildren(...browser); open(cwd); };
-    el.replaceChildren(h('div', { class: 'sec-title' }, h('div', { class: 'row', style: { gap: '10px' } }, h('button', { type: 'button', class: 'btn ghost', onclick: back }, '← Files'), h('h2', { class: 'mono', style: { font: '700 18px var(--mono)' } }, path)), saveBtn), h('div', { class: 'editor' }, area));
+    async function save() { try { await api('PUT', `/api/servers/${id}/files/content?path=${encodeURIComponent(path)}`, { text: area.value }); saved = area.value; saveBtn.disabled = true; notice.show(false); toast('Saved', { kind: 'ok', timeout: 1500 }); } catch (e) { fail(e); } }
+    const back = () => { if (area.value !== saved) return notice.flash(); el.replaceChildren(...browser); open(cwd); };
+    el.replaceChildren(h('div', { class: 'sec-title plain' }, h('div', { class: 'row', style: { gap: '10px' } }, h('button', { type: 'button', class: 'btn ghost', onclick: back }, '← Files'), h('h2', { class: 'mono', style: { font: '700 18px var(--mono)' } }, path)), saveBtn), h('div', { class: 'editor' }, area), notice.el);
     area.focus();
   }
 
+  // ---------- trash ----------
+  const trashBtn = h('button', { type: 'button', class: 'btn quiet', html: ic('trash') + 'Trash', onclick: () => (mode === 'trash' ? open(cwd) : showTrash()) });
+  const ago = (t) => { const m = (Date.now() - t) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+  async function showTrash() {
+    mode = 'trash'; trashBtn.classList.add('on'); picked = new Set(); renderBulk();
+    let items;
+    try { items = await get(`/api/servers/${id}/trash`); } catch (e) { return fail(e); }
+    crumbs.replaceChildren(h('button', { type: 'button', onclick: () => open(cwd) }, 'Server folder'), h('span', { class: 'sl' }, '/'), h('button', { type: 'button' }, 'Trash'));
+    const restore = async (x) => { try { const r = await post(`/api/servers/${id}/files/restore`, { trash: x.entry }); toast(`Restored ${r.path}`, { kind: 'ok', timeout: 2500 }); showTrash(); } catch (e) { fail(e); } };
+    const forever = (x) => twoClick(h('button', { type: 'button', class: 'btn small ghost', html: ic('trash') + 'Delete' }), 'Click again', async () => { try { await api('DELETE', `/api/servers/${id}/trash/${encodeURIComponent(x.entry)}`); showTrash(); } catch (e) { fail(e); } });
+    listBox.replaceChildren(...(items.length ? [
+      h('div', { class: 'row between', style: { padding: '10px 14px' } }, h('span', { class: 'muted' }, 'Cleared after 7 days.'),
+        twoClick(h('button', { type: 'button', class: 'btn small danger', html: ic('trash') + 'Empty trash' }), 'Click again', async () => { try { await api('DELETE', `/api/servers/${id}/trash`); showTrash(); } catch (e) { fail(e); } })),
+      ...items.map((x) => {
+        const row = h('div', { class: 'trow' },
+          h('span', { class: 'nm row', style: { gap: '10px' }, html: ic(x.dir ? 'folder' : 'file', x.dir ? 'fold' : '') }),
+          h('span', { class: 'muted mono', style: { fontSize: '12.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, x.path.includes('/') ? x.path.split('/').slice(0, -1).join('/') : 'Server folder'),
+          h('span', { class: 'muted' }, ago(x.deletedAt)),
+          h('div', { class: 'row', style: { gap: '6px' } }, h('button', { type: 'button', class: 'btn small', html: ic('restart') + 'Restore', onclick: () => restore(x) }), forever(x)));
+        row.firstChild.append(x.name);
+        row.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Restore', icon: 'restart', run: () => restore(x) }, '-', { label: 'Delete forever', icon: 'trash', red: true, run: async () => { try { await api('DELETE', `/api/servers/${id}/trash/${encodeURIComponent(x.entry)}`); showTrash(); } catch (e) { fail(e); } } }]); });
+        return row;
+      })] : [emptyState('trash', 'Trash is empty')]));
+  }
+  const onKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+    if (e.target.closest?.('input,textarea,[contenteditable]')) return;
+    if (!el.isConnected || !undoStack.length) return;
+    e.preventDefault(); undoLast();
+  };
+  document.addEventListener('keydown', onKey);
+
   const browser = [
     h('div', { class: 'sec-title' }, h('h2', {}, 'Files'), h('div', { class: 'row', style: { gap: '8px' } },
+      trashBtn,
       h('button', { type: 'button', class: 'btn quiet', html: ic('folder') + 'Open folder', onclick: () => post(`/api/servers/${id}/open`, { path: cwd }).catch(fail) }),
       h('button', { type: 'button', class: 'btn quiet', html: ic('plus') + 'New folder', onclick: newFolder }),
       h('button', { type: 'button', class: 'btn primary', html: ic('upload') + 'Upload', onclick: async () => { const f = await pickFile('', true); if (f?.length) uploadFiles(f); } }))),
@@ -158,6 +201,6 @@ export async function mount(ctx) {
   return {
     el,
     focus(sub, arg) { if (arg?.startsWith('edit:')) { const p = decodeURIComponent(arg.slice(5)); open(p.split('/').slice(0, -1).join('/')).then(() => edit(p)); } },
-    destroy() { mainEl.removeEventListener('dragover', over); mainEl.removeEventListener('drop', drop); },
+    destroy() { mainEl.removeEventListener('dragover', over); mainEl.removeEventListener('drop', drop); document.removeEventListener('keydown', onKey); },
   };
 }

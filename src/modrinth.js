@@ -40,7 +40,7 @@ async function tags() {
   if (tagCache && Date.now() - tagCache.t < 864e5) return tagCache.v;
   const [categories, loaders, gameVersions] = await Promise.all([fetchJson(`${API}/tag/category`), fetchJson(`${API}/tag/loader`), fetchJson(`${API}/tag/game_version`)]);
   const v = {
-    categories: categories.filter((c) => ['mod', 'modpack'].includes(c.project_type) && c.header === 'categories').map((c) => ({ name: c.name, type: c.project_type, icon: c.icon })),
+    categories: categories.filter((c) => (['mod', 'modpack'].includes(c.project_type) && c.header === 'categories') || ['resourcepack', 'shader'].includes(c.project_type)).map((c) => ({ name: c.name, type: c.project_type, header: c.header, icon: c.icon })),
     loaders: loaders.map((l) => ({ name: l.name, icon: l.icon, types: l.supported_project_types })),
     gameVersions: gameVersions.map((g) => ({ version: g.version, type: g.version_type, major: g.major })),
   };

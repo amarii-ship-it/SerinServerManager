@@ -21,7 +21,7 @@ export async function mount(ctx) {
     h('span', { class: 'txt' }, 'Use playit.gg instead of port forwarding. It hides your home IP and filters attacks for free.'),
     h('span', { class: 'muted', style: { fontSize: '13px' } }, 'Port forwarding shows your home IP to every player.'),
     h('div', {}, prow('Whitelist', 'white-list', 'false'), prow('Online mode', 'online-mode', 'true')));
-  const el = h('div', { class: 'page centered' },
+  const el = h('div', { class: 'page' },
     h('div', { class: 'sec-title' }, h('h2', {}, 'Connect')),
     h('div', { class: 'cols' },
       addr('This PC', `localhost${port}`, 'Only you', 'monitor'),

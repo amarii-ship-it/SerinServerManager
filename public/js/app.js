@@ -39,6 +39,7 @@ const serverById = (id) => store.servers.find((s) => s.id === id);
 async function route() {
   closeAllModals(); closeMenu(); closePopovers();
   const r = parse();
+  document.body.dataset.banner = r.app ? 'jungle' : serverById(r.server)?.banner || 'dusk';
   if (r.app) {
     store.current = null;
     renderNav();
@@ -88,7 +89,7 @@ async function mount(key, loader, ctx) {
 // ---------- nav ----------
 const ITEMS = [
   ['console', 'Console', 'console'], ['config', 'Config', 'config'], ['files', 'Files', 'folder'], ['datapacks', 'Datapacks', 'datapack'],
-  ['mods', 'Mods', 'mods'], ['modpack', 'Modpack', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['schedule', 'Schedule', 'clock'], ['connect', 'Connect', 'globe'], ['ports', 'Ports', 'plug'],
+  ['mods', 'Mods', 'mods'], ['modpack', 'Modpacks', 'cube'], ['jar', 'Server JAR', 'jar'], '-', ['players', 'Players', 'players'], ['backups', 'Backups', 'backup'], ['schedule', 'Schedule', 'clock'], ['connect', 'Connect', 'globe'], ['ports', 'Ports', 'plug'],
 ];
 
 function statusLabel(s) {
@@ -169,6 +170,7 @@ function openSwitcher(btn) {
     ...rows, rows.length ? h('hr') : null,
     h('button', { type: 'button', class: 'srow', onclick: () => go('#/new') }, h('span', { class: 'sv-icon', style: { width: '36px', height: '36px', background: 'var(--grad)' }, html: ic('plus') }), h('b', {}, 'New server')),
     h('button', { type: 'button', class: 'srow', onclick: () => go('#/import') }, h('span', { class: 'sv-icon', style: { width: '36px', height: '36px', background: 'var(--grad)' }, html: ic('import') }), h('b', {}, 'Import server')),
+    h('button', { type: 'button', class: 'srow', onclick: () => go('#/browse/modpacks') }, h('span', { class: 'sv-icon', style: { width: '36px', height: '36px', background: 'var(--grad)' }, html: ic('compass') }), h('b', {}, 'Browse modpacks')),
   ]);
 }
 

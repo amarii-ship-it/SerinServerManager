@@ -164,7 +164,7 @@ export async function mount(ctx) {
     name.addEventListener('change', saveMeta); ver.addEventListener('change', saveMeta);
     const source = p.source === 'modrinth' ? h('a', { class: 'row', style: { gap: '5px' }, href: `https://modrinth.com/modpack/${p.slug || p.projectId}`, target: '_blank', rel: 'noopener' }, modrinthGlyph(16), 'Modrinth') : p.source === 'file' ? 'Imported .mrpack' : 'Your own pack';
     packBox.replaceChildren(
-      h('div', { class: 'sec-title', id: 'modpack' }, h('h2', {}, 'Modpack')),
+      h('div', { class: 'sec-title', id: 'modpack' }, h('h2', {}, 'Modpacks')),
       h('section', { class: 'card col', style: { gap: '16px' } },
         h('div', { class: 'pack' }, projIcon(p.icon, p.name || d.name),
           h('div', { class: 'col grow', style: { gap: '8px', minWidth: '240px' } }, name, h('div', { class: 'row wrap', style: { gap: '10px' } }, h('span', { class: 'muted' }, 'Version'), ver, h('span', { class: 'muted' }, 'Source:'), h('span', { class: 'txt' }, source)))),

@@ -72,7 +72,7 @@ function modrinthCard() {
 
 export async function mount() {
   const [sys, cfg] = await Promise.all([get('/api/system'), get('/api/settings')]);
-  const el = h('div', { class: 'page centered', style: { maxWidth: '900px' } });
+  const el = h('div', { class: 'page', style: { maxWidth: '900px' } });
   const javaBox = h('div', { class: 'col' });
 
   async function move(target, useDefault) {

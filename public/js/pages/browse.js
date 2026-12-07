@@ -1,5 +1,5 @@
 // Browse: a Modrinth catalog. Open browsing, or locked to one server's Minecraft version and loader.
-import { store, get, post, h, emptyState, confirmBig, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
+import { store, get, post, api, h, emptyState, confirmBig, switchEl, plural, menu, toast, fail, trackTask, modal, contentKind, LOADERS, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { serverIcon } from '../app.js';
 import { softwareGlyph, modrinthGlyph, logoUrl, PICTURE } from '../software.js';
@@ -7,10 +7,11 @@ import { favButton, loadFavs, onFavs, isFav, toggleFav, favIds } from '../favori
 
 export const key = (page) => 'browse';
 
-const TABS = { mods: ['Mods', 'mod'], plugins: ['Plugins', 'plugin'], datapacks: ['Datapacks', 'datapack'], modpacks: ['Modpacks', 'modpack'], favorites: ['Favorites', null] };
-const LOADER_CHOICES = { mods: ['fabric', 'forge', 'neoforge', 'quilt'], modpacks: ['fabric', 'forge', 'neoforge', 'quilt'], plugins: ['paper', 'purpur', 'spigot', 'bukkit', 'folia'], datapacks: [] };
+const TABS = { mods: ['Mods', 'mod'], plugins: ['Plugins', 'plugin'], datapacks: ['Datapacks', 'datapack'], modpacks: ['Modpacks', 'modpack'], resourcepacks: ['Resource packs', 'resourcepack'], shaders: ['Shaders', 'shader'], favorites: ['Favorites', null] };
+const LOADER_TABS = ['mods', 'plugins', 'modpacks'];
+const LOADER_CHOICES = { mods: ['fabric', 'forge', 'neoforge', 'quilt'], modpacks: ['fabric', 'forge', 'neoforge', 'quilt'], plugins: ['paper', 'purpur', 'spigot', 'bukkit', 'folia'], datapacks: [], resourcepacks: [], shaders: ['iris', 'optifine', 'canvas', 'vanilla'] };
 const LOADER_COLOR = { fabric: '#dbb69b', forge: '#959eef', neoforge: '#f99e6b', quilt: '#c796f9', paper: '#eeaaaa', purpur: '#c3abf7', spigot: '#f1cc84', bukkit: '#f6af7b', folia: '#a5e388' };
-const NICE = (s) => ({ neoforge: 'NeoForge', 'game-mechanics': 'Game Mechanics', 'kitchen-sink': 'Kitchen Sink', worldgen: 'World Generation' }[s] || s.replace(/(^|-)(\w)/g, (_, a, b) => (a ? ' ' : '') + b.toUpperCase()));
+const NICE = (s) => ({ neoforge: 'NeoForge', optifine: 'OptiFine', '8x-': '8x or lower', '512x+': '512x or higher', 'path-tracing': 'Path Tracing', 'pbr': 'PBR', 'game-mechanics': 'Game Mechanics', 'kitchen-sink': 'Kitchen Sink', worldgen: 'World Generation' }[s] || s.replace(/(^|-)(\w)/g, (_, a, b) => (a ? ' ' : '') + b.toUpperCase()));
 const num = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n));
 const unit = (n, w) => `${n} ${w}${n === 1 ? '' : 's'} ago`;
 const ago = (t) => { const s = (Date.now() - new Date(t)) / 1000; if (s < 3600) return unit(Math.max(1, Math.floor(s / 60)), 'minute'); if (s < 86400) return unit(Math.floor(s / 3600), 'hour'); const d = s / 86400; if (d < 30) return unit(Math.floor(d), 'day'); if (d < 365) return unit(Math.floor(d / 30), 'month'); return unit(Math.floor(d / 365), 'year'); };
@@ -26,13 +27,15 @@ export async function mount(ctx) {
   const { id, go } = ctx;
   const server = id ? await get(`/api/servers/${id}`) : null;
   const kind = server ? contentKind(server.type) : null;
-  const tabs = server ? [...(kind === 'mods' ? ['mods'] : kind === 'plugins' ? ['plugins'] : []), 'datapacks', ...(kind === 'mods' ? ['modpacks'] : [])] : ['mods', 'plugins', 'datapacks', 'modpacks'];
+  const tabs = server ? [...(kind === 'mods' ? ['mods'] : kind === 'plugins' ? ['plugins'] : []), 'datapacks', ...(kind === 'mods' ? ['modpacks'] : []), 'resourcepacks', 'shaders'] : ['mods', 'plugins', 'datapacks', 'modpacks', 'resourcepacks', 'shaders'];
   tabs.push('favorites');
   let tagsData = null;
   get('/api/modrinth/tags').then((t) => { tagsData = t; renderFilters(); }).catch(() => {});
 
   const st = { tab: tabs[0], q: '', sort: 'relevance', limit: Number(localStorage.browseLimit || 20), page: 1, versions: new Set(), loaders: new Set(), categories: new Set(), env: new Set(), lockVersion: !!server, lockLoader: !!server, lockEnv: !!server, hideInstalled: false, showAll: false, favTypes: new Set(), onlyFits: !!server, snapshots: false, open: { version: true, loader: true, category: true, env: true } };
   let installed = new Set();
+  let props = null;
+  if (server) get(`/api/servers/${id}/properties`).then((p) => { props = p; }).catch(() => {});
   let total = 0;
   let reqId = 0;
 
@@ -81,8 +84,8 @@ export async function mount(ctx) {
 
   // ---------- filters ----------
   const effVersions = () => (server && st.lockVersion && !st.showAll ? [server.mc] : [...st.versions]);
-  const effLoaders = (tab = st.tab) => (tab === 'datapacks' ? [] : tab === 'favorites' ? [] : server && st.lockLoader && !st.showAll ? LOADERS[server.type] : [...st.loaders]);
-  const effEnv = () => (server && st.lockEnv && st.tab !== 'datapacks' && !st.showAll ? ['server'] : [...st.env]);
+  const effLoaders = (tab = st.tab) => (tab === 'shaders' ? [...st.loaders] : !LOADER_TABS.includes(tab) ? [] : server && st.lockLoader && !st.showAll ? LOADERS[server.type] : [...st.loaders]);
+  const effEnv = () => (!LOADER_TABS.includes(st.tab) ? [] : server && st.lockEnv && !st.showAll ? ['server'] : [...st.env]);
 
   function section(keyName, title, body) {
     const open = st.open[keyName];
@@ -100,7 +103,7 @@ export async function mount(ctx) {
     const parts = [];
     if (st.tab === 'favorites') {
       if (server) parts.push(h('div', { class: 'fsec row between' }, h('b', { class: 'txt', style: { font: '800 16px var(--head)' } }, `Fits ${server.name}`), switchEl(st.onlyFits, (on) => { st.onlyFits = on; search(); }, 'Only ones that fit')));
-      parts.push(section('category', 'Type', ['mods', 'plugins', 'datapacks', 'modpacks'].map((k) => item(st.favTypes.has(k), TABS[k][0], null, () => { st.favTypes.has(k) ? st.favTypes.delete(k) : st.favTypes.add(k); renderFilters(); search(); }))));
+      parts.push(section('category', 'Type', ['mods', 'plugins', 'datapacks', 'modpacks', 'resourcepacks', 'shaders'].map((k) => item(st.favTypes.has(k), TABS[k][0], null, () => { st.favTypes.has(k) ? st.favTypes.delete(k) : st.favTypes.add(k); renderFilters(); search(); }))));
       filters.replaceChildren(...parts);
       return;
     }
@@ -117,19 +120,24 @@ export async function mount(ctx) {
       parts.push(section('version', 'Game version', [vsearch, list, h('label', { class: 'row between', style: { padding: '8px 8px 0', fontWeight: 600 } }, 'Show snapshots', switchEl(st.snapshots, (on) => { st.snapshots = on; renderFilters(); })), relock(() => { st.lockVersion = true; st.versions.clear(); renderFilters(); search(); })]));
     }
     // Loader
-    if (st.tab !== 'datapacks') {
-      if (server && st.lockLoader) parts.push(section('loader', 'Loader', lockedBox([server.typeLabel], 'Loader', () => { st.lockLoader = false; st.loaders = new Set(LOADERS[server.type].slice(0, 1)); renderFilters(); search(); })));
+    if (LOADER_TABS.includes(st.tab) || st.tab === 'shaders') {
+      if (server && st.lockLoader && st.tab !== 'shaders') parts.push(section('loader', 'Loader', lockedBox([server.typeLabel], 'Loader', () => { st.lockLoader = false; st.loaders = new Set(LOADERS[server.type].slice(0, 1)); renderFilters(); search(); })));
       else {
         const icons = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
         parts.push(section('loader', 'Loader', [...LOADER_CHOICES[st.tab].map((l) => item(st.loaders.has(l), NICE(l), PICTURE[l] ? h('img', { alt: '', src: logoUrl(l), style: { borderRadius: '3px', imageRendering: l === 'neoforge' || l === 'fabric' ? 'pixelated' : 'auto', opacity: 1 } }) : svgImg(icons[l], LOADER_COLOR[l]), () => { st.loaders.has(l) ? st.loaders.delete(l) : st.loaders.add(l); st.page = 1; renderFilters(); search(); })), relock(() => { st.lockLoader = true; st.loaders.clear(); renderFilters(); search(); })]));
       }
     }
     // Category
-    const ctype = st.tab === 'modpacks' ? 'modpack' : 'mod';
-    const cats = (tagsData?.categories || []).filter((c) => c.type === ctype);
-    parts.push(section('category', 'Category', cats.length ? cats.map((c) => item(st.categories.has(c.name), NICE(c.name), svgImg(c.icon), () => { st.categories.has(c.name) ? st.categories.delete(c.name) : st.categories.add(c.name); st.page = 1; renderFilters(); search(); })) : h('span', { class: 'muted', style: { padding: '4px 8px' } }, 'Loading…')));
+    const ctype = { modpacks: 'modpack', resourcepacks: 'resourcepack', shaders: 'shader' }[st.tab] || 'mod';
+    const all = (tagsData?.categories || []).filter((c) => c.type === ctype);
+    const HEAD = { categories: 'Category', features: 'Features', resolutions: 'Resolution', 'performance impact': 'Performance impact' };
+    for (const hd of Object.keys(HEAD).filter((x) => x !== 'categories' && all.some((c) => c.header === x))) {
+      parts.push(section(hd, HEAD[hd], all.filter((c) => c.header === hd).map((c) => item(st.categories.has(c.name), NICE(c.name), svgImg(c.icon), () => { st.categories.has(c.name) ? st.categories.delete(c.name) : st.categories.add(c.name); st.page = 1; renderFilters(); search(); }))));
+    }
+    const cats = all.filter((c) => !c.header || c.header === 'categories');
+    parts.splice(parts.length - all.filter((c) => c.header && c.header !== 'categories').map((c) => c.header).filter((v, i, a) => a.indexOf(v) === i).length, 0, section('category', 'Category', cats.length ? cats.map((c) => item(st.categories.has(c.name), NICE(c.name), svgImg(c.icon), () => { st.categories.has(c.name) ? st.categories.delete(c.name) : st.categories.add(c.name); st.page = 1; renderFilters(); search(); })) : h('span', { class: 'muted', style: { padding: '4px 8px' } }, 'Loading…')));
     // Environment
-    if (st.tab !== 'datapacks') {
+    if (LOADER_TABS.includes(st.tab)) {
       if (server && st.lockEnv) parts.push(section('env', 'Environment', lockedBox(['Server'], 'Environment', () => { st.lockEnv = false; st.env = new Set(['server']); renderFilters(); search(); })));
       else parts.push(section('env', 'Environment', [['client', 'Client'], ['server', 'Server']].map(([k, l]) => item(st.env.has(k), l, h('span', { html: ic(k === 'client' ? 'console' : 'jar') }), () => { st.env.has(k) ? st.env.delete(k) : st.env.add(k); st.page = 1; renderFilters(); search(); }))));
     }
@@ -212,6 +220,8 @@ export async function mount(ctx) {
   function compatible(hit, s) {
     if (!s) return { ok: false, why: '' };
     const tab = hit.tab || st.tab;
+    if (tab === 'shaders') return { ok: false, why: 'Client only' };
+    if (tab === 'resourcepacks') return (hit.versions || []).includes(s.mc) ? { ok: true, kind: 'resourcepack' } : { ok: false, why: `Not for ${s.mc}` };
     const k = tab === 'datapacks' ? 'datapacks' : contentKind(s.type);
     if (!k) return { ok: false, why: 'Vanilla' };
     if ((tab === 'mods' || tab === 'modpacks') && k !== 'mods') return { ok: false, why: TYPE_LABEL[s.type] };
@@ -236,7 +246,7 @@ export async function mount(ctx) {
   }
 
   function whyNot(hit) {
-    if (!server || hit.tab === 'modpacks') return null;
+    if (!server || ['modpacks', 'shaders'].includes(hit.tab)) return null;
     const c = compatible(hit, server);
     if (c.ok) return null;
     if (!(hit.versions || []).includes(server.mc)) return `No ${server.mc} version`;
@@ -258,7 +268,38 @@ export async function mount(ctx) {
     } catch (e) { fail(e); }
   }
 
+  // Resource packs and shaders: download the file, or set a resource pack as the server's pack.
+  async function fileFor(hit, versionId) {
+    const vs = versionId ? [await get(`/api/modrinth/version/${versionId}`)] : await get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: effLoaders(hit.tab).join(','), mc: server ? server.mc : effVersions()[0] || '' })}`);
+    const v = vs.find((x) => x.version_type === 'release') || vs[0];
+    const f = v && (v.files.find((x) => x.primary) || v.files[0]);
+    if (!f) throw new Error(server ? `No version for ${server.mc}.` : 'No file to download.');
+    return f;
+  }
+  async function download(hit, versionId) {
+    try { window.open((await fileFor(hit, versionId)).url, '_blank'); } catch (e) { fail(e); }
+  }
+  const packInUse = (hit) => !!props?.['resource-pack'] && props['resource-pack'].includes(`/data/${hit.id}/`);
+  async function usePack(hit, versionId) {
+    try {
+      const f = await fileFor(hit, versionId);
+      props = await api('PUT', `/api/servers/${id}/properties`, { 'resource-pack': f.url, 'resource-pack-sha1': f.hashes.sha1 });
+      toast(`${hit.title} is the server's resource pack`, { kind: 'ok', detail: server.status === 'online' ? 'Restart to apply.' : null });
+      renderResults();
+    } catch (e) { fail(e); }
+  }
+  async function stopPack() {
+    try { props = await api('PUT', `/api/servers/${id}/properties`, { 'resource-pack': '', 'resource-pack-sha1': '' }); renderResults(); } catch (e) { fail(e); }
+  }
+
   function installButton(hit) {
+    if (hit.tab === 'shaders' || (hit.tab === 'resourcepacks' && !server)) return h('button', { type: 'button', class: 'inst', html: ic('download') + 'Download', onclick: (e) => { e.stopPropagation(); download(hit); } });
+    if (hit.tab === 'resourcepacks') {
+      if (packInUse(hit)) return h('button', { type: 'button', class: 'inst done', html: ic('check') + 'In use', 'data-tip': 'Click to stop using', onclick: (e) => { e.stopPropagation(); stopPack(); } });
+      const c = compatible(hit, server);
+      if (!c.ok) return h('button', { type: 'button', class: 'inst no', disabled: true, 'data-tip': c.why }, 'Incompatible');
+      return h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Use on server', onclick: (e) => { e.stopPropagation(); usePack(hit); } });
+    }
     if (hit.tab === 'modpacks' && server) return h('button', { type: 'button', class: 'inst', html: ic('cube') + 'Switch to this', onclick: (e) => { e.stopPropagation(); switchPack(hit); } });
     if (hit.tab === 'modpacks') return h('button', { type: 'button', class: 'inst', html: ic('plus') + 'Create server', onclick: (e) => { e.stopPropagation(); go(`#/import/modrinth:${hit.id}`); } });
     if (server) {
@@ -287,8 +328,8 @@ export async function mount(ctx) {
   function tagsFor(hit) {
     const cats = Object.fromEntries((tagsData?.categories || []).map((c) => [c.name, c.icon]));
     const lic = Object.fromEntries((tagsData?.loaders || []).map((l) => [l.name, l.icon]));
-    const list = [hit.tab !== 'datapacks' ? envTag(hit) : null];
-    const shown = (hit.categories || []).slice(0, 5);
+    const list = [LOADER_TABS.includes(hit.tab) ? envTag(hit) : null];
+    const shown = (hit.categories || []).filter((c) => c !== 'minecraft').slice(0, 5);
     for (const c of shown) {
       const loader = LOADER_COLOR[c];
       list.push(h('span', { class: 'ctag', style: loader ? { color: loader } : null }, PICTURE[c] ? h('img', { alt: '', src: logoUrl(c), style: { borderRadius: '3px', imageRendering: c === 'neoforge' || c === 'fabric' ? 'pixelated' : 'auto' } }) : svgImg(loader ? lic[c] : cats[c], loader || '#a9a3d6'), NICE(c)));
@@ -330,7 +371,9 @@ export async function mount(ctx) {
       const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
       const vrows = versions.slice(0, 30).map((v) => {
         let act;
-        if (hit.tab === 'modpacks' && server) act = h('button', { type: 'button', class: 'btn small primary', onclick: () => { m.close(); switchPack(hit, v.id); } }, 'Switch');
+        if (hit.tab === 'shaders' || (hit.tab === 'resourcepacks' && !server)) act = h('button', { type: 'button', class: 'btn small', onclick: () => download(hit, v.id) }, 'Download');
+        else if (hit.tab === 'resourcepacks') act = h('button', { type: 'button', class: 'btn small' + (v.game_versions.includes(server.mc) ? ' primary' : ''), disabled: !v.game_versions.includes(server.mc), onclick: () => { m.close(); usePack(hit, v.id); } }, v.game_versions.includes(server.mc) ? 'Use' : 'Incompatible');
+        else if (hit.tab === 'modpacks' && server) act = h('button', { type: 'button', class: 'btn small primary', onclick: () => { m.close(); switchPack(hit, v.id); } }, 'Switch');
         else if (hit.tab === 'modpacks') act = h('button', { type: 'button', class: 'btn small', onclick: () => { m.close(); go(`#/import/modrinth:${hit.id}`); } }, 'Create server');
         else if (server) {
           const ok = v.game_versions.includes(server.mc) && (hit.tab === 'datapacks' || v.loaders.some((l) => LOADERS[server.type].includes(l)));

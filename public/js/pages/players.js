@@ -8,7 +8,7 @@ export async function mount(ctx) {
   const { id } = ctx;
   let d = await get(`/api/servers/${id}`);
   let lists = await get(`/api/servers/${id}/players`);
-  const el = h('div', { class: 'page centered' });
+  const el = h('div', { class: 'page' });
   const act = (action, name) => post(`/api/servers/${id}/players`, { action, name }).then((l) => { lists = l; render(); }).catch(fail);
 
   function adder(action, label) {

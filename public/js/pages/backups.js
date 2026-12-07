@@ -7,7 +7,7 @@ export const key = 'backups';
 export async function mount(ctx) {
   const { id } = ctx;
   let d = await get(`/api/servers/${id}`);
-  const el = h('div', { class: 'page centered' });
+  const el = h('div', { class: 'page' });
   const listBox = h('section', { class: 'card' });
   async function load() {
     let list = [];

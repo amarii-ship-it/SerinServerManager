@@ -1,7 +1,7 @@
 {
   "name": "serin-server-manager",
   "productName": "Serin Server Manager",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Serin Server Manager: run Minecraft servers on your own PC.",
   "main": "electron/main.js",
   "private": true,

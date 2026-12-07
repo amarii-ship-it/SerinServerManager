@@ -20,6 +20,7 @@ const creator = require('./creator');
 const schedule = require('./schedule');
 const ports = require('./ports');
 const favorites = require('./favorites');
+const trash = require('./trash');
 const { installedJava } = require('./java');
 
 const PUBLIC = path.join(ROOT, 'public');
@@ -84,7 +85,7 @@ route('GET', '/api/servers/:id', ({ p }) => servers.details(p.id));
 route('PATCH', '/api/servers/:id', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
-  for (const k of ['name', 'memoryMb', 'jvmArgs', 'javaPath', 'javaVersion', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
+  for (const k of ['name', 'banner', 'memoryMb', 'jvmArgs', 'javaPath', 'javaVersion', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
   if ('javaVersion' in b) s.javaVersion = b.javaVersion ? Number(b.javaVersion) : null;
   if (s.memoryMb) s.memoryMb = Math.max(512, Math.round(Number(s.memoryMb)));
   await servers.saveMeta(s);
@@ -202,20 +203,12 @@ route('POST', '/api/servers/:id/files/rename', async ({ p, req }) => {
 });
 route('DELETE', '/api/servers/:id/files', async ({ p, url }) => {
   const s = await servers.load(p.id);
-  const f = safeJoin(s.dir, url.searchParams.get('path'));
-  if (f === path.resolve(s.dir)) throw httpError(400, 'Can\'t delete the server folder here.');
-  const trash = path.join(DIRS.data, 'recycle', p.id, `${Date.now()}-${path.basename(f)}`);
-  await fsp.mkdir(path.dirname(trash), { recursive: true });
-  await fsp.rename(f, trash).catch(async () => { await fsp.cp(f, trash, { recursive: true }); await fsp.rm(f, { recursive: true, force: true }); });
-  return { ok: true, trash: path.relative(DIRS.data, trash) };
+  return { ok: true, trash: await trash.put(s, url.searchParams.get('path') || '') };
 });
-route('POST', '/api/servers/:id/files/restore', async ({ p, req }) => {
-  const s = await servers.load(p.id);
-  const b = await body(req);
-  const src = safeJoin(DIRS.data, b.trash);
-  await fsp.rename(src, safeJoin(s.dir, b.path));
-  return { ok: true };
-});
+route('POST', '/api/servers/:id/files/restore', async ({ p, req }) => trash.restore(await servers.load(p.id), (await body(req)).trash));
+route('GET', '/api/servers/:id/trash', ({ p }) => trash.list(p.id));
+route('DELETE', '/api/servers/:id/trash', ({ p }) => trash.empty(p.id));
+route('DELETE', '/api/servers/:id/trash/:entry', ({ p }) => trash.remove(p.id, p.entry));
 route('GET', '/api/servers/:id/files/download', async ({ p, url, res }) => {
   const s = await servers.load(p.id);
   const f = safeJoin(s.dir, url.searchParams.get('path'));
@@ -314,6 +307,7 @@ route('GET', '/api/modrinth/search', async ({ url }) => {
 });
 route('GET', '/api/modrinth/tags', () => modrinth.tags());
 route('GET', '/api/modrinth/project/:pid', ({ p }) => modrinth.project(p.pid));
+route('GET', '/api/modrinth/version/:vid', ({ p }) => modrinth.version(p.vid));
 route('GET', '/api/modrinth/project/:pid/versions', ({ p, url }) => modrinth.versions(p.pid, { loaders: (url.searchParams.get('loaders') || '').split(',').filter(Boolean), mc: url.searchParams.get('mc') || undefined }));
 
 // ---------- modpack ----------

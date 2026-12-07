@@ -66,9 +66,22 @@ export function h(tag, attrs = {}, ...kids) {
 export const icon = (name, cls) => { const t = document.createElement('template'); t.innerHTML = ic(name, cls); return t.content.firstChild; };
 export const frag = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content; };
 
-/** Empty state with an icon in a soft circle. */
+/** Empty state with the flame art. */
 export function emptyState(iconName, title, text, action) {
-  return h('div', { class: 'empty' }, h('div', { class: 'em-ic', html: ic(iconName) }), title ? h('h3', {}, title) : null, text ? h('div', {}, text) : null, action ? h('div', { style: { marginTop: '14px' } }, action) : null);
+  return h('div', { class: 'empty' }, h('img', { class: 'em-ic', src: 'img/flame.webp', alt: '' }), title ? h('h3', {}, title) : null, text ? h('div', {}, text) : null, action ? h('div', { style: { marginTop: '14px' } }, action) : null);
+}
+
+/** Sticky "Changes not saved" notice with Discard and Save. */
+export function unsavedNotice({ onSave, onDiscard }) {
+  const el = h('div', { class: 'unsaved hidden', role: 'status' },
+    h('span', { html: ic('warn') }), h('span', { class: 'grow' }, 'Changes not saved'),
+    h('button', { type: 'button', class: 'btn small ghost', onclick: () => onDiscard() }, 'Discard'),
+    h('button', { type: 'button', class: 'btn small primary', onclick: () => onSave() }, 'Save'));
+  return {
+    el,
+    show(on) { el.classList.toggle('hidden', !on); },
+    flash() { el.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }], { duration: 260 }); },
+  };
 }
 
 /** Floating panel anchored under an element; closes on outside click. */

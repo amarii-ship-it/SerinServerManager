@@ -1,5 +1,5 @@
 // Console page: header, live console, problems, players, performance, then Config below it.
-import { store, get, post, api, h, icon, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
+import { store, get, post, api, h, icon, unsavedNotice, switchEl, duration, when, plural, head, menu, toast, fail, copy, trackTask, pickFile, confirmBig, contentKind, TYPE_LABEL } from '../core.js';
 import { ic, raw } from '../icons.js';
 import { softwareTile, softwareGlyph } from '../software.js';
 import { startServer } from '../startcheck.js';
@@ -35,6 +35,14 @@ export async function mount(ctx) {
         h('button', { type: 'button', class: 'btn small quiet', style: { width: '30px', padding: 0 }, 'data-tip': 'Open folder', 'aria-label': 'Open folder', html: ic('folder'), onclick: () => post(`/api/servers/${id}/open`, { path: '' }).catch(fail) }),
         h('button', { type: 'button', class: 'btn small quiet', html: ic('backup') + 'Create backup', onclick: async () => { try { trackTask(await post(`/api/servers/${id}/backups`), { doneText: 'Backup created' }); } catch (e) { fail(e); } } }),
         addrBtn)));
+
+  // Right-click the header to pick its banner art.
+  hero.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('button,input,a')) return;
+    e.preventDefault();
+    const pick = (banner) => async () => { try { d = { ...d, ...(await api('PATCH', `/api/servers/${id}`, { banner })) }; document.body.dataset.banner = banner; const s = store.servers.find((x) => x.id === id); if (s) s.banner = banner; } catch (err) { fail(err); } };
+    menu(e.clientX, e.clientY, [{ label: 'Banner', header: true }, { label: 'Dusk castle', icon: d.banner === 'dusk' ? 'check' : null, run: pick('dusk') }, { label: 'Jungle temple', icon: d.banner === 'jungle' ? 'check' : null, run: pick('jungle') }]);
+  });
 
   function renderHeader() {
     iconBtn.innerHTML = '';
@@ -277,7 +285,8 @@ export async function mount(ctx) {
   let pending = {}; let pendingMeta = {};
   const saveBtn = h('button', { type: 'button', class: 'btn primary', disabled: true, onclick: save });
   saveBtn.textContent = 'Save';
-  function dirty() { saveBtn.disabled = !Object.keys(pending).length && !Object.keys(pendingMeta).length; }
+  const notice = unsavedNotice({ onSave: () => save(), onDiscard: () => { pending = {}; pendingMeta = {}; dirty(); renderConfig(); } });
+  function dirty() { saveBtn.disabled = !Object.keys(pending).length && !Object.keys(pendingMeta).length; notice.show(!saveBtn.disabled); }
   const setProp = (k, v) => { if (String(v) === String(props[k] ?? '')) delete pending[k]; else pending[k] = String(v); dirty(); };
   const val = (k, def = '') => pending[k] ?? props[k] ?? def;
 
@@ -374,7 +383,7 @@ export async function mount(ctx) {
         const label = (row.firstChild.textContent || '').toLowerCase();
         const keyHit = row.querySelector('[aria-label]')?.getAttribute('aria-label')?.toLowerCase() || '';
         const match = !q || label.includes(q) || keyHit.includes(q);
-        row.classList.toggle('hidden', !match || (row.dataset.raw && !cfgExpanded && !q));
+        row.classList.toggle('hidden', !match || (!!row.dataset.raw && !cfgExpanded && !q));
       }
       allKv.classList.toggle('hidden', !cfgExpanded && !q);
     };
@@ -424,7 +433,7 @@ export async function mount(ctx) {
   // ---------- assemble ----------
   const el = h('div', { class: 'page' },
     h('div', { class: 'screen' }, hero, h('div', { class: 'cols' }, consoleBox, h('aside', { class: 'side-col' }, statusBox, tiles, playersCard)), perf),
-    configHead, cfgEl);
+    configHead, cfgEl, notice.el);
   renderHeader(); renderIssues(); renderTiles(); renderPlayers(); renderPerf(); renderConfig();
 
   // Mod count and update count load in the background.

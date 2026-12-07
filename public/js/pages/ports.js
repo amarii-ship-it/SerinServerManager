@@ -7,7 +7,7 @@ export const key = 'ports';
 export async function mount(ctx) {
   const { id } = ctx;
   let data = await get(`/api/servers/${id}/ports`);
-  const el = h('div', { class: 'page centered', style: { maxWidth: '1100px' } });
+  const el = h('div', { class: 'page', style: { maxWidth: '1100px' } });
   const listBox = h('div', { class: 'col', style: { gap: '10px' } });
   const addBox = h('div');
   const custom = () => data.ports.filter((p) => p.kind === 'custom');

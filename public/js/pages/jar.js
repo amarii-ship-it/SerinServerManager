@@ -10,7 +10,7 @@ export async function mount(ctx) {
   const { id, refreshState } = ctx;
   const d = await get(`/api/servers/${id}`);
   let type = d.type, mc = d.mc, loader = d.loader, backup = true, snapshots = false;
-  const el = h('div', { class: 'page centered' });
+  const el = h('div', { class: 'page' });
   const verSel = h('select', { class: 'in', 'aria-label': 'Minecraft version' });
   const loaderSel = h('select', { class: 'in', 'aria-label': 'Loader version' });
   const loaderField = h('div', { class: 'field' }, h('label', {}, 'Loader version'), loaderSel);

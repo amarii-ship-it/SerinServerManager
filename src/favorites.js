@@ -18,7 +18,7 @@ const seal = (t) => (safe?.isEncryptionAvailable() ? { enc: safe.encryptString(t
 const unseal = (s) => (s?.enc ? safe.decryptString(Buffer.from(s.enc, 'base64')) : s?.plain || null);
 
 const PLUGIN_LOADERS = ['paper', 'purpur', 'spigot', 'bukkit', 'folia', 'velocity', 'bungeecord', 'waterfall', 'sponge'];
-const tabOf = (p) => (p.project_type === 'modpack' ? 'modpacks' : p.loaders?.includes('datapack') ? 'datapacks'
+const tabOf = (p) => (p.project_type === 'modpack' ? 'modpacks' : p.project_type === 'resourcepack' ? 'resourcepacks' : p.project_type === 'shader' ? 'shaders' : p.loaders?.includes('datapack') ? 'datapacks'
   : p.loaders?.length && p.loaders.every((l) => PLUGIN_LOADERS.includes(l)) ? 'plugins' : 'mods');
 
 async function load() { return (await readJson(FILE, null))?.items || []; }
