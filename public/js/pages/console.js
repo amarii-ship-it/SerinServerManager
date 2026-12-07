@@ -246,8 +246,8 @@ export async function mount(ctx) {
     const memPct = last ? last.mem / last.memMax : 0;
     const tps = last?.tps ?? d.tps;
     const metrics = [
-      { label: 'Memory', value: last ? `${(last.mem / 1024 ** 3).toFixed(1)} / ${(last.memMax / 1024 ** 3).toFixed(0)} GB` : '—', pct: memPct, data: s.map((x) => x.mem / x.memMax), color: 'var(--accent)', bad: memPct >= 0.92 },
-      { label: 'CPU', value: last ? `${Math.round(last.cpu)}%` : '—', pct: (last?.cpu || 0) / 100, data: s.map((x) => x.cpu / 100), color: 'var(--accent)', bad: (last?.cpu || 0) >= 90 },
+      { label: 'Memory', value: last ? `${(last.mem / 1024 ** 3).toFixed(1)} / ${(last.memMax / 1024 ** 3).toFixed(0)} GB (${Math.round(memPct * 100)}%)` : '—', pct: memPct, data: s.map((x) => x.mem / x.memMax), color: 'var(--accent)', bad: memPct >= 0.92 },
+      { label: 'CPU', value: last ? `${(last.cpu / 100 * (store.system?.cpus || 1)).toFixed(1)} / ${store.system?.cpus || 1} threads (${Math.round(last.cpu)}%)` : '—', pct: (last?.cpu || 0) / 100, data: s.map((x) => x.cpu / 100), color: 'var(--accent)', bad: (last?.cpu || 0) >= 90 },
       { label: 'TPS', value: tps != null ? tps.toFixed(1) : '—', pct: (tps ?? 0) / 20, data: s.filter((x) => x.tps != null).map((x) => x.tps / 20), color: 'var(--info)', bad: tps != null && tps < 15 },
     ];
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'View' }, ['Simple', 'Graphs'].map((l) => h('button', { type: 'button', class: view === l.toLowerCase() ? 'on' : '', onclick: () => { view = l.toLowerCase(); localStorage.perfView = view; renderPerf(); } }, l)));

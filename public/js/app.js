@@ -131,7 +131,7 @@ function renderNav(active = parse().page) {
   const used = sys ? sys.totalMem - sys.freeMem : 0;
   items.push(h('div', { class: 'foot' },
     h('a', { class: 'icon-btn', href: '#/settings', 'data-tip': 'Settings', 'aria-label': 'Settings', html: ic('gear') }),
-    sys ? h('div', { class: 'meter', 'data-tip': 'PC memory in use' }, h('div', { class: 'row' }, h('span', {}, 'PC memory'), h('b', {}, `${(used / 1024 ** 3).toFixed(0)} / ${(sys.totalMem / 1024 ** 3).toFixed(0)} GB`)), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(used / sys.totalMem * 100)}%` } }))) : null));
+    sys ? h('div', { class: 'meter', 'data-tip': 'PC memory in use' }, h('div', { class: 'row' }, h('span', {}, 'PC memory'), h('b', {}, `${(used / 1024 ** 3).toFixed(0)} / ${(sys.totalMem / 1024 ** 3).toFixed(0)} GB (${Math.round(used / sys.totalMem * 100)}%)`)), h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(used / sys.totalMem * 100)}%` } }))) : null));
   nav.replaceChildren(...items);
 }
 

@@ -206,7 +206,7 @@ function checkLag(id) {
   const memHigh = last && last.memPct >= 0.9;
   addIssue(id, {
     key: 'lag', severity: memHigh ? 'error' : 'warn', area: 'console', title: 'Server is lagging',
-    detail: `${r.lag.length} lag warnings in 5 min.${last ? ` Memory ${(last.mem / 1024 ** 3).toFixed(1)} / ${(last.memMax / 1024 ** 3).toFixed(0)} GB.` : ''}`,
+    detail: `${r.lag.length} lag warnings in 5 min.${last ? ` Memory ${(last.mem / 1024 ** 3).toFixed(1)} / ${(last.memMax / 1024 ** 3).toFixed(0)} GB (${Math.round(last.memPct * 100)}%).` : ''}`,
     lines: r.logs.filter((l) => /Can't keep up/.test(l.text)).slice(-3).map((l) => `${l.time} ${l.text.replace(/^Can't keep up! Is the server overloaded\? /, '')}`),
     actions: memHigh ? [{ label: 'Raise memory', action: 'raise-memory' }, { label: 'Show in console', action: 'show-console' }] : [{ label: 'Show in console', action: 'show-console' }],
   });
