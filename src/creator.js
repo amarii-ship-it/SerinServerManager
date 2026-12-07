@@ -4,7 +4,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const { DIRS, download, exists, updateProperties, readJson, writeJson, httpError, compareMc, fetchJson } = require('./util');
-const { listZip, extractZip, readEntry, createZip, walkDir } = require('./zip');
+const { listZip, extractZip, readEntry, createZip, walkDir, safeTarget } = require('./zip');
 const installers = require('./installers');
 const modrinth = require('./modrinth');
 const servers = require('./servers');
@@ -176,7 +176,8 @@ async function fetchPackFile(versionId, task) {
 
 async function packFileList(file) {
   const idx = await modrinth.readMrpackIndex(file);
-  return (idx.files || []).filter((f) => (f.env?.server ?? 'required') !== 'unsupported').map((f) => f.path);
+  // Paths come from a downloaded file; drop any that would land outside the server.
+  return (idx.files || []).filter((f) => (f.env?.server ?? 'required') !== 'unsupported' && typeof f.path === 'string' && safeTarget('/srv', f.path)).map((f) => f.path);
 }
 
 /** New server from a Modrinth modpack version or an uploaded .mrpack file. */
@@ -210,14 +211,16 @@ async function createFromModpack({ versionId, mrpackPath, name, memoryMb, eula }
 
 /** Swap a server's modpack version: old pack files out, new ones in. Your own extra mods stay. */
 async function updatePack(id, versionId, task) {
-  if (servers.isRunning(id)) throw httpError(409, 'Stop the server first.');
+  return servers.withBusy(id, 'the modpack update', () => updatePackNow(id, versionId, task));
+}
+async function updatePackNow(id, versionId, task) {
   const server = await servers.load(id);
   const { file, v } = await fetchPackFile(versionId, task);
   try {
     const index = await modrinth.readMrpackIndex(file);
     const target = modrinth.packTarget(index);
     const oldFiles = await readJson(path.join(server.dir, '.serin', 'pack-files.json'), []);
-    for (const rel of oldFiles) await fsp.rm(path.join(server.dir, rel), { force: true });
+    for (const rel of oldFiles) { const t = typeof rel === 'string' && safeTarget(server.dir, rel); if (t) await fsp.rm(t, { force: true }); }
     if (target.type !== server.type || target.mc !== server.mc || target.loader !== server.loader) {
       task.log(`Updating ${installers.TYPES[target.type].label} to ${target.loader || target.mc}`);
       await installers.cleanSoftware(server.dir);
@@ -236,8 +239,10 @@ async function updatePack(id, versionId, task) {
 }
 
 /** Change server software or version (backup first is the caller's job). */
-async function changeSoftware(id, { type, mc, loader }, task) {
-  if (servers.isRunning(id)) throw httpError(409, 'Stop the server first.');
+async function changeSoftware(id, opts, task) {
+  return servers.withBusy(id, 'the software change', () => changeSoftwareNow(id, opts, task));
+}
+async function changeSoftwareNow(id, { type, mc, loader }, task) {
   const server = await servers.load(id);
   task.log('Removing old server files');
   await installers.cleanSoftware(server.dir);
@@ -275,7 +280,8 @@ async function exportMrpack(id, { name, version } = {}, task) {
   if (server.type === 'fabric') deps['fabric-loader'] = server.loader;
   const index = { formatVersion: 1, game: 'minecraft', versionId: version || server.pack?.version || '1.0.0', name: name || server.pack?.name || server.name, files, dependencies: deps };
   extra.push(['modrinth.index.json', JSON.stringify(index, null, 2)]);
-  const out = path.join(DIRS.tmp, `${(index.name || 'pack').replace(/[^\w.-]+/g, '_')}-${index.versionId}.mrpack`);
+  const clean = (x) => String(x || '').replace(/[^\w.-]+/g, '_').replace(/^\.+/, '') || 'pack';
+  const out = path.join(DIRS.tmp, `${clean(index.name)}-${clean(index.versionId)}.mrpack`);
   const configs = await walkDir(path.join(server.dir, 'config')).catch(() => []);
   task?.log('Writing pack');
   await createZip(server.dir, out, { files: configs.map((r) => [`overrides/config/${r}`, path.join(server.dir, 'config', r)]), extra });

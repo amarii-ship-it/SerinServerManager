@@ -31,7 +31,8 @@
       "electron/**",
       "src/**",
       "public/**",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "directories": {
       "output": "dist"

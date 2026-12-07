@@ -11,10 +11,15 @@ let settings = { keepAwake: true, openAtLogin: false };
 function loadSettings() { try { settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS(), 'utf8')) }; } catch {} }
 function saveSettings() { try { fs.mkdirSync(path.dirname(SETTINGS()), { recursive: true }); fs.writeFileSync(SETTINGS(), JSON.stringify(settings, null, 2)); } catch {} }
 let awakeId = null;
+// Block sleep only while a server runs or waits for a join; an idle Serin shouldn't keep a laptop up.
 function applyAwake() {
-  if (settings.keepAwake && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
-  if (!settings.keepAwake && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+  let needed = false;
+  try { const servers = require('../src/servers'); needed = servers.runningIds().length > 0 || require('../src/sleep').anyAsleep(); } catch {}
+  const want = settings.keepAwake && needed;
+  if (want && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+  if (!want && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
 }
+setInterval(applyAwake, 30000).unref?.();
 function applyLogin() {
   if (process.platform === 'win32' || process.platform === 'darwin') app.setLoginItemSettings({ openAtLogin: !!settings.openAtLogin, args: ['--hidden'] });
 }
@@ -27,15 +32,17 @@ let win, engine, tray, quitting = false, toldTray = false, ready = false, wantSh
 
 async function createWindow() {
   const { startEngine } = require('../src/index');
-  engine = await startEngine({ port: 0 });
+  // A fixed port keeps the page origin the same between launches, so UI preferences survive.
+  const token = require('crypto').randomBytes(24).toString('hex');
+  engine = await startEngine({ port: 47815, token }).catch(() => startEngine({ port: 0, token }));
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 980, minHeight: 640,
     backgroundColor: '#100c2b', title: 'Serin Manager', show: false,
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    icon: path.join(__dirname, 'tray.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: process.platform === 'darwin' ? undefined : { color: '#0c0922', symbolColor: '#a9a3d6', height: 34 },
     trafficLightPosition: { x: 14, y: 12 },
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { additionalArguments: [`--serin-token=${engine.token}`], preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   Menu.setApplicationMenu(null);
   win.once('ready-to-show', () => { ready = true; if (!process.argv.includes('--hidden') || wantShow) win.show(); else ensureTray(); });
@@ -100,7 +107,7 @@ function showWindow() {
 }
 function ensureTray() {
   if (tray) return;
-  const img = nativeImage.createFromPath(path.join(__dirname, 'tray.png')).resize({ width: 16, height: 16 });
+  const img = process.platform === 'win32' ? nativeImage.createFromPath(path.join(__dirname, 'tray.ico')) : nativeImage.createFromPath(path.join(__dirname, 'tray.png')).resize({ width: 16, height: 16 });
   tray = new Tray(img);
   tray.setToolTip('Serin Manager');
   tray.on('click', showWindow);
@@ -153,7 +160,7 @@ ipcMain.handle('app-settings', (_e, patch) => {
   }
   return { ...settings };
 });
-ipcMain.handle('relaunch', async () => { quitting = true; await engine.stopAll(); app.relaunch(); app.exit(0); });
+ipcMain.handle('relaunch', async () => { quitting = true; await engine.stopAll(); app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.exit(0); });
 
 ipcMain.handle('pick-folder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });

@@ -37,7 +37,7 @@ npm start
 
 ## Installing
 
-Download `Serin Server Manager Setup x.y.z.exe` from the
+Download `Serin-Server-Manager-Setup-x.y.z.exe` from the
 [Releases page](https://github.com/amarii-ship-it/SerinServerManager/releases) and run it.
 The app checks for updates on launch and every 6 hours.
 
@@ -58,7 +58,7 @@ npm install
 npm run dist
 ```
 
-The installer appears in `dist/` as `Serin Server Manager Setup 0.1.0.exe`.
+The installer appears in `dist/` as `Serin-Server-Manager-Setup-x.y.z.exe`.
 
 ## Engine only (for a future remote panel)
 

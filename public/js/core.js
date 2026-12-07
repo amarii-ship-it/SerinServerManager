@@ -9,10 +9,13 @@ for (const proto of [Element.prototype, DocumentFragment.prototype]) {
   }
 }
 
+/** Sent with every change; the desktop app gives each launch its own. */
+export const TOKEN = window.serin?.token || '1';
+
 export const store = { servers: [], system: null, tasks: new Map(), current: null, details: null, listeners: new Set() };
 
 export async function api(method, url, body, { raw = false } = {}) {
-  const opts = { method, headers: { 'x-serin': '1' } };
+  const opts = { method, headers: { 'x-serin': TOKEN } };
   if (body instanceof Blob || body instanceof File) { opts.body = body; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json'; }
   const res = await fetch(url, opts);
@@ -29,7 +32,7 @@ export function upload(url, file, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('POST', url);
-    x.setRequestHeader('x-serin', '1');
+    x.setRequestHeader('x-serin', TOKEN);
     x.upload.onprogress = (e) => onProgress && e.lengthComputable && onProgress(e.loaded / e.total);
     x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch {} x.status < 300 ? resolve(d) : reject(new Error(d.error || 'Upload failed')); };
     x.onerror = () => reject(new Error('Upload failed'));

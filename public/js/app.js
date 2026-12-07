@@ -131,8 +131,8 @@ function renderPowerbar(page) {
   const b = (cls, icoName, label, disabled, run) => h('button', { type: 'button', class: `btn ${cls}`, disabled, html: ic(icoName) + label, onclick: run });
   powerbar.replaceChildren(
     b('start', 'play', 'Start', live || st === 'stopping', () => startServer(s.id, { onFindMod: (q) => go(`#/s/${s.id}/browse/${contentKind(s.type) || 'datapacks'}/q:${encodeURIComponent(q)}`) })),
-    b('', 'restart', 'Restart', !live, () => fetch(`/api/servers/${s.id}/restart`, { method: 'POST', headers: { 'x-serin': '1' } })),
-    b('stop', 'stop', st === 'stopping' ? 'Force stop' : 'Stop', !(live || st === 'stopping'), () => fetch(`/api/servers/${s.id}/${st === 'stopping' ? 'kill' : 'stop'}`, { method: 'POST', headers: { 'x-serin': '1' } })));
+    b('', 'restart', 'Restart', !live, () => fetch(`/api/servers/${s.id}/restart`, { method: 'POST', headers: { 'x-serin': TOKEN } })),
+    b('stop', 'stop', st === 'stopping' ? 'Force stop' : 'Stop', !(live || st === 'stopping'), () => fetch(`/api/servers/${s.id}/${st === 'stopping' ? 'kill' : 'stop'}`, { method: 'POST', headers: { 'x-serin': TOKEN } })));
 }
 
 function renderNav(active = parse().page) {

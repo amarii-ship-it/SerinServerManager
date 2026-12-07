@@ -34,7 +34,10 @@ async function request(url, opts = {}) {
   try {
     res = await fetch(url, { redirect: 'follow', ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
   } catch (e) {
-    throw new Error(`Can't reach ${new URL(url).host}. Check your internet connection.`);
+    const why = e.cause?.code || e.cause?.message || '';
+    // Certificate errors usually mean antivirus HTTPS scanning or a proxy, not a dead connection.
+    if (/CERT|SELF_SIGNED|UNABLE_TO_/i.test(why)) throw new Error(`Can't verify ${new URL(url).host} (${why}). Antivirus HTTPS scanning or a proxy may be in the way.`);
+    throw new Error(`Can't reach ${new URL(url).host}${why ? ` (${why})` : ''}. Check your internet connection.`);
   }
   if (!res.ok) {
     let body = '';
@@ -45,6 +48,19 @@ async function request(url, opts = {}) {
   }
   return res;
 }
+/**
+ * rename, retried on Windows while antivirus scans a file it just saw written
+ * (EPERM/EACCES/EBUSY for a few seconds). For files Serin just created, not user files.
+ */
+async function renameRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try { return await fsp.rename(from, to); } catch (e) {
+      if (process.platform !== 'win32' || i >= 12 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(2000, 100 * 2 ** i)));
+    }
+  }
+}
+
 const fetchJson = async (url, opts) => (await request(url, opts)).json();
 const fetchText = async (url, opts) => (await request(url, opts)).text();
 
@@ -53,8 +69,12 @@ async function download(url, dest, { sha1, sha256, sha512, onProgress } = {}) {
   const res = await request(url);
   const total = Number(res.headers.get('content-length')) || 0;
   await fsp.mkdir(path.dirname(dest), { recursive: true });
-  const tmp = dest + '.part';
+  const tmp = `${dest}.${process.pid}-${Math.random().toString(36).slice(2, 8)}.part`;
   const out = fs.createWriteStream(tmp);
+  // Write errors (disk full, locked file) arrive as events; turn them into a rejection.
+  let outErr = null;
+  const failed = new Promise((_, reject) => out.on('error', (e) => { outErr = e; reject(e); }));
+  failed.catch(() => {});
   const hashes = {};
   if (sha1) hashes.sha1 = [crypto.createHash('sha1'), sha1];
   if (sha256) hashes.sha256 = [crypto.createHash('sha256'), sha256];
@@ -65,11 +85,12 @@ async function download(url, dest, { sha1, sha256, sha512, onProgress } = {}) {
     for await (const chunk of Readable.fromWeb(res.body)) {
       for (const [h] of Object.values(hashes)) h.update(chunk);
       done += chunk.length;
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      if (outErr) throw outErr;
+      if (!out.write(chunk)) await Promise.race([new Promise((r) => out.once('drain', r)), failed]);
       const now = Date.now();
       if (onProgress && now - lastReport > 250) { lastReport = now; onProgress(done, total); }
     }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    await Promise.race([new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve()))), failed]);
   } catch (e) {
     out.destroy();
     await fsp.rm(tmp, { force: true });
@@ -81,7 +102,7 @@ async function download(url, dest, { sha1, sha256, sha512, onProgress } = {}) {
       throw new Error(`Download of ${path.basename(dest)} was corrupted. Try again.`);
     }
   }
-  await fsp.rename(tmp, dest);
+  await renameRetry(tmp, dest);
   onProgress && onProgress(done, total || done);
   return dest;
 }
@@ -108,7 +129,7 @@ async function writeJson(file, data) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   await fsp.writeFile(tmp, JSON.stringify(data, null, 2));
-  await fsp.rename(tmp, file);
+  await renameRetry(tmp, file);
 }
 async function exists(p) {
   try { await fsp.access(p); return true; } catch { return false; }
@@ -131,11 +152,12 @@ function parseProperties(text) {
   }
   return out;
 }
+// One pass, like Java's Properties: "\\u0041" (a typed backslash) stays as text.
 function unescapeProp(v) {
-  return v.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, '$1');
+  return v.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_, x) => (x.length === 5 ? String.fromCharCode(parseInt(x.slice(1), 16)) : ({ n: '\n', t: '\t', r: '\r' }[x] || x)));
 }
 function escapeProp(v) {
-  return String(v).replace(/\\/g, '\\\\').replace(/[^\x20-\x7e]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  return String(v).replace(/\\/g, '\\\\').replace(/[^\x20-\x7e]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).replace(/^ /, '\\ ');
 }
 async function updateProperties(file, changes) {
   let text = '';
@@ -171,6 +193,6 @@ function compareMc(a, b) {
 }
 
 module.exports = {
-  ROOT, DIRS, DEFAULT_DATA, POINTER, UA, request, fetchJson, fetchText, download, safeJoin, httpError, readJson, writeJson, exists,
+  renameRetry, ROOT, DIRS, DEFAULT_DATA, POINTER, UA, request, fetchJson, fetchText, download, safeJoin, httpError, readJson, writeJson, exists,
   sha1File, parseProperties, updateProperties, slugify, compareMc,
 };

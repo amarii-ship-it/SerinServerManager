@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('serin', {
   desktop: true,
+  token: (process.argv.find((a) => a.startsWith('--serin-token=')) || '').slice(14) || '1',
   platform: process.platform,
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   relaunch: () => ipcRenderer.invoke('relaunch'),

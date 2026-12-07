@@ -78,6 +78,8 @@ const send = (url, method, body) => authed(url, { method, body: body ? JSON.stri
 async function account() {
   const a = await readAccount();
   if (!a) return { connected: false };
+  // The OS keychain can lose the key (new Windows profile, restored backup): ask to sign in again.
+  if (!(await token())) return { connected: false, error: 'Connect again: the saved token can\'t be read.' };
   let collections = [];
   try { collections = (await authed(`${V3}/user/${a.user.id}/collections`)).map((c) => ({ id: c.id, name: c.name, count: c.projects.length })); } catch {}
   return { connected: true, user: a.user, target: a.target || 'follows', sync: a.sync !== false, collections };

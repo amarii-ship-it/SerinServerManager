@@ -12,9 +12,17 @@ function clean(list) {
   if (!Array.isArray(list)) throw httpError(400, 'Bad schedule.');
   return list.map((s) => {
     if (!ACTIONS.includes(s.action)) throw httpError(400, 'Unknown action.');
-    const when = s.when?.type === 'daily'
-      ? { type: 'daily', time: /^\d\d:\d\d$/.test(s.when.time) ? s.when.time : '04:00', days: (s.when.days || [0, 1, 2, 3, 4, 5, 6]).filter((d) => d >= 0 && d <= 6) }
-      : { type: 'every', hours: Math.min(168, Math.max(1, Number(s.when?.hours) || 6)) };
+    if (!s || typeof s !== 'object') throw httpError(400, 'Bad schedule.');
+    let when;
+    if (s.when?.type === 'daily') {
+      const m = /^(\d\d):(\d\d)$/.exec(String(s.when.time || '04:00'));
+      if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw httpError(400, 'Time must be HH:MM.');
+      const raw = s.when.days ?? [0, 1, 2, 3, 4, 5, 6];
+      if (!Array.isArray(raw)) throw httpError(400, 'Pick at least one day.');
+      const days = [...new Set(raw.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+      if (!days.length) throw httpError(400, 'Pick at least one day.');
+      when = { type: 'daily', time: m[0], days };
+    } else when = { type: 'every', hours: Math.min(168, Math.max(1, Number(s.when?.hours) || 6)) };
     return { id: s.id || crypto.randomUUID(), action: s.action, when, command: String(s.command || '').slice(0, 200), warn: s.warn !== false, enabled: s.enabled !== false, lastRun: s.lastRun || null, createdAt: s.createdAt || Date.now() };
   });
 }
@@ -86,7 +94,11 @@ async function run(id, s, runTask) {
 
 const busy = new Set();
 function start(runTask) {
-  setInterval(async () => {
+  setInterval(() => tick(runTask).catch(() => {}), 30e3);
+}
+async function tick(runTask) {
+  if (require('./events').bus.frozen) return;
+  {
     for (const id of await servers.listIds()) {
       let server;
       try { server = await migrate(await servers.load(id)); } catch { continue; }
@@ -100,9 +112,9 @@ function start(runTask) {
         busy.add(s.id);
         run(id, s, runTask).catch((e) => servers.panelLog(id, `Scheduled ${s.action} failed: ${e.message}`, 'ERROR')).finally(() => busy.delete(s.id));
       }
-      if (changed) await servers.saveMeta(server);
+      if (changed) await servers.saveMeta(server).catch(() => {});
     }
-  }, 30e3);
+  }
 }
 
 module.exports = { list, save, start, nextRun };

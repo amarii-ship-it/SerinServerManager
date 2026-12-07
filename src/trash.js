@@ -12,7 +12,14 @@ const dirFor = (id) => path.join(ROOT, id);
 
 async function move(src, dest) {
   await fsp.mkdir(path.dirname(dest), { recursive: true });
-  await fsp.rename(src, dest).catch(async () => { await fsp.cp(src, dest, { recursive: true }); await fsp.rm(src, { recursive: true, force: true }); });
+  try {
+    await fsp.rename(src, dest);
+  } catch (e) {
+    // Only copy across drives. A locked file (EBUSY/EPERM) must fail whole, not half-delete a folder.
+    if (e.code !== 'EXDEV') throw e;
+    await fsp.cp(src, dest, { recursive: true });
+    await fsp.rm(src, { recursive: true, force: true });
+  }
 }
 
 /** Move a server file or folder (relative path) into the trash. Returns the entry id. */
@@ -80,6 +87,20 @@ async function purge() {
     for (const x of await list(id)) if (Date.now() > x.expiresAt) await fsp.rm(path.join(dirFor(id), x.entry), { recursive: true, force: true }).catch(() => {});
   }
 }
-function start() { purge().catch(() => {}); setInterval(() => purge().catch(() => {}), 6 * 3600e3).unref?.(); }
+// Downloads, uploads and exports in tmp are only needed briefly; drop anything a day old.
+async function purgeTmp() {
+  let names = [];
+  try { names = await fsp.readdir(DIRS.tmp); } catch { return; }
+  for (const n of names) {
+    const p = path.join(DIRS.tmp, n);
+    const st = await fsp.stat(p).catch(() => null);
+    if (st && Date.now() - st.mtimeMs > 864e5) await fsp.rm(p, { recursive: true, force: true }).catch(() => {});
+  }
+}
+function start() {
+  const run = () => { purge().catch(() => {}); purgeTmp().catch(() => {}); };
+  run();
+  setInterval(run, 6 * 3600e3).unref?.();
+}
 
 module.exports = { put, list, restore, remove, empty, purge, start };

@@ -220,7 +220,7 @@ export async function mount(ctx) {
   const awakeRow = h('div', { class: 'tile row between hidden', style: { padding: '10px 14px' } });
   if (window.serin?.keepAwake) {
     window.serin.keepAwake().then((on) => {
-      awakeRow.replaceChildren(h('span', { class: 'txt', style: { fontWeight: 600 }, 'data-tip': 'Stops Windows from sleeping while Serin is open' }, 'Keep PC awake'),
+      awakeRow.replaceChildren(h('span', { class: 'txt', style: { fontWeight: 600 }, 'data-tip': 'Stops Windows from sleeping while a server is up' }, 'Keep PC awake'),
         switchEl(on, (v) => window.serin.keepAwake(v), 'Keep PC awake'));
       awakeRow.classList.remove('hidden');
     });

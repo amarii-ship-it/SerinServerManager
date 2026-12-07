@@ -83,6 +83,17 @@ async function onLogin(id, name) {
   };
 }
 
+// Send the last packet, then reset instead of a normal close. A normal close from our side
+// leaves TIME_WAIT entries on the game port, which Java on Windows can refuse to bind next to.
+function closeHard(sock, data, after) {
+  sock.write(data, () => {
+    setTimeout(() => {
+      if (typeof sock.resetAndDestroy === 'function') sock.resetAndDestroy(); else sock.destroy();
+      after?.();
+    }, 300);
+  });
+}
+
 function handle(id, sock) {
   let buf = Buffer.alloc(0);
   let state = 0; let protocol = 0;
@@ -112,11 +123,11 @@ function handle(id, sock) {
           const server = await servers.load(id);
           sock.write(packet(0, mcString(JSON.stringify(await statusJson(server, protocol)))));
         } else if (state === 1 && pid === 1) {
-          sock.end(packet(1, body.subarray(p0)));
+          closeHard(sock, packet(1, body.subarray(p0)));
         } else if (state === 2 && pid === 0) {
           const name = (readString(body, p0) || ['player'])[0];
           const { msg, after } = await onLogin(id, name);
-          sock.end(packet(0, mcString(JSON.stringify({ text: msg }))), () => after?.());
+          closeHard(sock, packet(0, mcString(JSON.stringify({ text: msg }))), after);
           return;
         } else return sock.destroy();
       }
@@ -126,6 +137,10 @@ function handle(id, sock) {
 
 // ---------- listener lifecycle ----------
 async function wanted(id) {
+  if (bus.frozen) return null;
+  // Only while truly off: during "starting" (Java download, checks) the real server needs the port.
+  const st = servers.rt(id).status;
+  if (st !== 'offline' && st !== 'crashed') return null;
   const s = await servers.load(id).catch(() => null);
   if (!s || !s.wakeOnJoin || servers.isRunning(id)) return null;
   const props = await servers.readProps(s).catch(() => ({}));
@@ -199,4 +214,8 @@ function start() {
   }, 60000).unref?.();
 }
 
-module.exports = { start, arm, release, asleep };
+async function releaseAll() { await Promise.all([...listeners.keys()].map(release)); }
+
+const anyAsleep = () => listeners.size > 0;
+
+module.exports = { start, arm, release, releaseAll, asleep, anyAsleep };

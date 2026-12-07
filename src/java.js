@@ -3,7 +3,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const { DIRS, download, fetchJson } = require('./util');
+const { DIRS, download, fetchJson, renameRetry } = require('./util');
 const { extractZip } = require('./zip');
 
 function platform() {
@@ -67,7 +67,7 @@ function ensureJava(major, log = () => {}, onProgress) {
     if (ext === 'zip') await extractZip(archive, tmpDir);
     else await require('tar').x({ file: archive, cwd: tmpDir });
     await fsp.rm(dir, { recursive: true, force: true });
-    await fsp.rename(tmpDir, dir);
+    await renameRetry(tmpDir, dir);
     await fsp.rm(archive, { force: true });
     const bin = await findJavaBin(dir);
     if (!bin) throw new Error(`Java ${major} downloaded but java wasn't found inside it.`);
@@ -76,7 +76,7 @@ function ensureJava(major, log = () => {}, onProgress) {
     return bin;
   })();
   pending.set(major, p);
-  p.finally(() => pending.delete(major));
+  p.then(() => pending.delete(major), () => pending.delete(major));
   return p;
 }
 

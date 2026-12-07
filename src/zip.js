@@ -1,4 +1,5 @@
 'use strict';
+const { renameRetry } = require('./util');
 // Zip helpers built on yauzl (read) and yazl (write).
 const fs = require('fs');
 const fsp = fs.promises;
@@ -100,15 +101,19 @@ async function extractZip(src, dest, { map = (n) => n, onProgress } = {}) {
 }
 
 /** List files under dir (relative paths with forward slashes). */
-async function walkDir(dir, { exclude = () => false } = {}, base = dir, out = []) {
+async function walkDir(dir, { exclude = () => false } = {}, base = dir, out = [], seen = new Set()) {
   let entries;
   try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+  // Follow symlinked folders (a world on another drive) once each, so cycles end.
+  try { const real = await fsp.realpath(dir); if (seen.has(real)) return out; seen.add(real); } catch {}
   for (const ent of entries) {
     const full = path.join(dir, ent.name);
     const rel = path.relative(base, full).split(path.sep).join('/');
     if (exclude(rel, ent)) continue;
-    if (ent.isDirectory()) await walkDir(full, { exclude }, base, out);
-    else if (ent.isFile()) out.push(rel);
+    let isDir = ent.isDirectory(); let isFile = ent.isFile();
+    if (ent.isSymbolicLink()) { const st = await fsp.stat(full).catch(() => null); isDir = !!st?.isDirectory(); isFile = !!st?.isFile(); }
+    if (isDir) await walkDir(full, { exclude }, base, out, seen);
+    else if (isFile) out.push(rel);
   }
   return out;
 }
@@ -122,8 +127,9 @@ async function createZip(srcDir, destFile, { exclude, files, extra = [], onProgr
   const zip = new yazl.ZipFile();
   const skipped = [];
   await fsp.mkdir(path.dirname(destFile), { recursive: true });
-  const tmp = destFile + '.part';
+  const tmp = `${destFile}.${Math.random().toString(36).slice(2, 8)}.part`;
   const done = pipeline(zip.outputStream, fs.createWriteStream(tmp));
+  done.catch(() => {}); // awaited below; this stops an early write error from crashing the engine
   let i = 0;
   for (const [rel, abs] of list) {
     i++;
@@ -142,8 +148,8 @@ async function createZip(srcDir, destFile, { exclude, files, extra = [], onProgr
   }
   for (const [rel, buf] of extra) zip.addBuffer(Buffer.isBuffer(buf) ? buf : Buffer.from(buf), rel);
   zip.end();
-  await done;
-  await fsp.rename(tmp, destFile);
+  try { await done; } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
+  await renameRetry(tmp, destFile);
   onProgress && onProgress(list.length, list.length);
   return { count: list.length - skipped.length, skipped };
 }

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const { DIRS, httpError } = require('./util');
+const { DIRS, httpError, renameRetry } = require('./util');
 const { createZip, extractZip } = require('./zip');
 const servers = require('./servers');
 
@@ -21,11 +21,19 @@ async function list(id) {
   return out.sort((a, b) => b.at - a.at);
 }
 
-async function create(id, { auto = false, task } = {}) {
+// One backup per server at a time: two at once would zip a world mid-save twice.
+const backingUp = new Set();
+async function create(id, opts = {}) {
+  if (backingUp.has(id)) throw httpError(409, 'A backup is already running.');
+  backingUp.add(id);
+  try { return await createNow(id, opts); } finally { backingUp.delete(id); }
+}
+async function createNow(id, { auto = false, task } = {}) {
   const server = await servers.load(id);
   const running = servers.isRunning(id) && servers.rt(id).status === 'online';
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-  const file = `${stamp}${auto ? '-auto' : ''}.zip`;
+  let file = `${stamp}${auto ? '-auto' : ''}.zip`;
+  for (let i = 2; fs.existsSync(path.join(dirFor(id), file)); i++) file = `${stamp}-${i}${auto ? '-auto' : ''}.zip`;
   if (running) {
     task?.log('Saving the world');
     servers.command(id, 'save-off');
@@ -48,9 +56,11 @@ async function prune(id, keep) {
   for (const b of autos.slice(keep)) await fsp.rm(path.join(dirFor(id), b.file), { force: true });
 }
 
-async function restore(id, file, { task } = {}) {
-  if (servers.isRunning(id)) throw httpError(409, 'Stop the server first.');
+async function restore(id, file, opts = {}) {
   if (!/^[\w.-]+\.zip$/.test(file)) throw httpError(400, 'Bad backup name.');
+  return servers.withBusy(id, 'the restore', () => restoreNow(id, file, opts));
+}
+async function restoreNow(id, file, { task } = {}) {
   const server = await servers.load(id);
   const src = path.join(dirFor(id), file);
   const staging = server.dir + '.restoring';
@@ -64,12 +74,13 @@ async function restore(id, file, { task } = {}) {
   await fsp.rm(old, { recursive: true, force: true });
   await fsp.rename(server.dir, old);
   try {
-    await fsp.rename(staging, server.dir);
+    await renameRetry(staging, server.dir);
   } catch (e) {
     await fsp.rename(old, server.dir);
     throw e;
   }
-  await fsp.rm(old, { recursive: true, force: true });
+  // The restore is done; a leftover old copy (Windows file lock) is only wasted space.
+  await fsp.rm(old, { recursive: true, force: true }).catch(() => {});
   return { restored: file };
 }
 

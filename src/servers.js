@@ -37,38 +37,86 @@ async function listIds() {
   let names = [];
   try { names = await fsp.readdir(DIRS.servers); } catch {}
   const ids = [];
-  for (const n of names) if (await exists(metaFile(path.join(DIRS.servers, n)))) ids.push(n);
+  // Skip folders that aren't valid ids: "x - Copy" from Explorer, restore leftovers.
+  for (const n of names) if (ID_RE.test(n) && (await exists(metaFile(path.join(DIRS.servers, n))))) ids.push(n);
   return ids;
 }
 
+const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+
 async function load(id) {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw httpError(404, 'No such server.');
+  if (!ID_RE.test(id)) throw httpError(404, 'No such server.');
   const dir = path.join(DIRS.servers, id);
   const meta = await readJson(metaFile(dir), null);
   if (!meta) throw httpError(404, 'No such server.');
-  return { ...meta, id, dir };
+  const out = { ...meta, id, dir };
+  // Remember what was loaded, so saveMeta writes only what this caller changed.
+  Object.defineProperty(out, '__orig', { value: JSON.stringify(meta), writable: true, enumerable: false, configurable: true });
+  return out;
 }
 
-async function saveMeta(server) {
+// One save at a time per server. Each save re-reads the file and applies only the fields the
+// caller changed since it loaded, so a long task can't undo edits made while it ran.
+const metaLocks = new Map();
+function lockMeta(id, fn) {
+  const prev = metaLocks.get(id) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  metaLocks.set(id, next.catch(() => {}));
+  return next;
+}
+async function saveMeta(server, { create = false } = {}) {
   const { dir, ...meta } = server;
-  await writeJson(metaFile(dir), meta);
+  await lockMeta(server.id, async () => {
+    if (!create && server.__orig && !(await exists(dir))) return; // deleted meanwhile: don't bring it back
+    const file = metaFile(dir);
+    let next = meta;
+    if (server.__orig && !create) {
+      const orig = JSON.parse(server.__orig);
+      const disk = (await readJson(file, null)) || orig;
+      next = { ...disk };
+      for (const k of new Set([...Object.keys(orig), ...Object.keys(meta)])) {
+        if (JSON.stringify(orig[k]) === JSON.stringify(meta[k])) continue;
+        if (meta[k] === undefined) delete next[k]; else next[k] = meta[k];
+      }
+    }
+    await writeJson(file, next);
+    Object.defineProperty(server, '__orig', { value: JSON.stringify(next), writable: true, enumerable: false, configurable: true });
+  });
   emit('servers', {});
 }
 
 async function newId(name) {
   const base = slugify(name);
   let id = base;
-  for (let i = 2; await exists(path.join(DIRS.servers, id)); i++) id = `${base}-${i}`;
+  // Also skip ids whose backups or trash are still around, so a new server doesn't inherit them.
+  const taken = async (x) => (await exists(path.join(DIRS.servers, x))) || (await exists(path.join(DIRS.backups, x))) || (await exists(path.join(DIRS.data, 'recycle', x)));
+  for (let i = 2; await taken(id); i++) id = `${base}-${i}`;
   return id;
+}
+
+/** Mark a server busy (restore, software change, pack update, delete) so it can't start meanwhile. */
+async function withBusy(id, label, fn) {
+  const r = rt(id);
+  if (r.busy) throw httpError(409, `Wait for ${r.busy} to finish.`);
+  if (isRunning(id)) throw httpError(409, 'Stop the server first.');
+  r.busy = label;
+  try { return await fn(); } finally { r.busy = null; }
 }
 
 async function readProps(server) {
   try { return parseProperties(await fsp.readFile(path.join(server.dir, 'server.properties'), 'utf8')); } catch { return {}; }
 }
 
+// Prefer the real Wi-Fi/Ethernet adapter over virtual ones (WSL, Hyper-V, VPNs, VirtualBox).
+const VIRTUAL = /vEthernet|WSL|Hyper-V|VirtualBox|VMware|vboxnet|docker|br-|virbr|Loopback|Tailscale|ZeroTier|Hamachi|TAP|tun|utun/i;
 function lanAddress() {
+  const all = Object.entries(os.networkInterfaces()).flatMap(([name, list]) => (list || []).map((a) => ({ ...a, name })));
+  const priv = (a) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address);
+  const score = (a) => (priv(a) ? 2 : 0) + (VIRTUAL.test(a.name) ? 0 : 4) + (/^192\.168\./.test(a.address) ? 1 : 0);
+  const best = all.filter((a) => a.family === 'IPv4' && !a.internal).sort((x, y) => score(y) - score(x))[0];
+  if (best) return best.address;
   for (const list of Object.values(os.networkInterfaces())) {
-    for (const a of list || []) if (a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) return a.address;
+    for (const a of list || []) if (a.family === 'IPv4' && !a.internal && priv(a)) return a.address;
   }
   for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) return a.address;
   return '127.0.0.1';
@@ -131,7 +179,8 @@ function handleLine(id, raw) {
   if (level === 'FATAL') level = 'ERROR';
 
   // Hide replies to our own TPS polling.
-  if (Date.now() < r.suppressUntil && /tps|tick|mspt|ms\/tick|Overall|Dim |running normally|Percentiles|frozen|sprint/i.test(text)) { parseTps(id, text); return; }
+  // Only the known reply shapes; never chat, joins or leaves, even if they mention ticks.
+  if (Date.now() < r.suppressUntil && TPS_REPLY.test(text) && !/joined the game|left the game|^<[^>]+>|^\[[^\]]+\] </i.test(text)) { parseTps(id, text); return; }
 
   const entry = { t: Date.now(), time, level, kind: 'log', text, source: source || thread };
   if (cont) entry.cont = true;
@@ -220,6 +269,7 @@ function tpsCommand(server) {
   if (/^\d/.test(server.mc) && compareMc(server.mc, '1.20.3') >= 0) return 'tick query';
   return null;
 }
+const TPS_REPLY = /^\s*(?:§.)*\s*(?:TPS from last|Overall\b|Dim\b|Dimension\b|Mean tick time|Mean TPS|Average time per tick|Target tick rate|The game is running normally|The game is frozen|Percentiles|P50|P95|P99|Current Memory Usage|Ticking|Sprint|No sprint|Average tick time)/i;
 function parseTps(id, text) {
   const r = rt(id);
   let m;
@@ -236,7 +286,7 @@ async function startTpsPolling(id) {
   const poll = () => {
     if (r.status !== 'online' || !r.proc) return;
     r.suppressUntil = Date.now() + 1500;
-    try { r.proc.stdin.write(cmd + '\n'); } catch {}
+    try { if (r.proc.stdin.writable) r.proc.stdin.write(cmd + '\n'); } catch {}
   };
   setTimeout(poll, 3000);
   r.tpsTimer = setInterval(poll, 15000);
@@ -245,10 +295,14 @@ async function startTpsPolling(id) {
 // ---------- stats ----------
 function startStats(id, memMaxBytes) {
   const r = rt(id);
-  clearInterval(r.statTimer);
+  clearTimeout(r.statTimer);
   r.samples = [];
-  r.statTimer = setInterval(async () => {
-    if (!r.proc?.pid) return;
+  // On Windows each sample starts PowerShell (WMIC is gone), so sample less often there.
+  // A setTimeout chain means a slow sample can't overlap the next one.
+  const every = process.platform === 'win32' ? 10000 : 3000;
+  const proc = r.proc;
+  const tick = async () => {
+    if (!r.proc?.pid || r.proc !== proc) return;
     try {
       const s = await pidusage(r.proc.pid);
       const sample = { t: Date.now(), cpu: Math.min(100, s.cpu / os.cpus().length), mem: s.memory, memMax: memMaxBytes, memPct: s.memory / memMaxBytes, tps: r.tps };
@@ -256,13 +310,15 @@ function startStats(id, memMaxBytes) {
       if (r.samples.length > SAMPLE_LIMIT) r.samples.shift();
       emit('stats', { serverId: id, sample });
     } catch {}
-  }, 3000);
+    if (r.proc === proc) r.statTimer = setTimeout(tick, every);
+  };
+  r.statTimer = setTimeout(tick, Math.min(every, 3000));
 }
 function stopTimers(id) {
   const r = rt(id);
-  clearInterval(r.statTimer); r.statTimer = null;
+  clearTimeout(r.statTimer); r.statTimer = null;
   clearInterval(r.tpsTimer); r.tpsTimer = null;
-  pidusage.clear?.();
+  if (r.proc?.pid) { try { pidusage.clear?.(r.proc.pid); } catch {} }
 }
 
 function setStatus(id, status) {
@@ -325,43 +381,82 @@ async function startChecks(server) {
 }
 
 // ---------- start / stop ----------
+/** Split JVM flags like a shell would: quotes group words with spaces. */
+function splitArgs(str) {
+  const out = []; let cur = ''; let q = null; let any = false;
+  for (const ch of String(str || '')) {
+    if (q) { if (ch === q) q = null; else cur += ch; continue; }
+    if (ch === '"' || ch === "'") { q = ch; any = true; continue; }
+    if (/\s/.test(ch)) { if (cur || any) out.push(cur); cur = ''; any = false; continue; }
+    cur += ch;
+  }
+  if (cur || any) out.push(cur);
+  return out;
+}
+/** "Copy as path" in Explorer wraps paths in quotes. */
+const unquote = (p) => String(p || '').trim().replace(/^"(.*)"$/, '$1');
+
 async function start(id, { skipChecks = false } = {}) {
   const server = await load(id);
   const r = rt(id);
-  if (r.proc) throw httpError(409, 'Already running.');
-  await require('./sleep').release(id); // wake-on-join holds the port while the server is off
-  if (!skipChecks) {
-    const problems = await startChecks(server);
-    if (problems.length) return { started: false, problems };
-  }
-  r.stopRequested = false;
-  r.players.clear(); emitPlayers(id);
-  r.lag = []; r.errorTimes = []; r.tps = null; r.startupSeconds = null;
-  clearIssues(id, ['lag', 'errors', 'crash', 'oom', 'modload', 'port', 'eula']);
-  setStatus(id, 'starting');
-  r.startedAt = Date.now();
-  let java;
+  // Claim the start before any await, so a double click or a wake racing a manual start can't spawn twice.
+  if (r.proc || r.starting) throw httpError(409, 'Already running.');
+  if (r.busy) throw httpError(409, `Wait for ${r.busy} to finish.`);
+  r.starting = true; r.cancelStart = false;
   try {
-    java = server.javaPath || (await ensureJava(server.javaVersion || server.javaMajor || 21, (m) => panelLog(id, m)));
+    await require('./sleep').release(id); // wake-on-join holds the port while the server is off
+    if (!skipChecks) {
+      const problems = await startChecks(server);
+      if (problems.length) { setTimeout(() => require('./sleep').arm(id).catch(() => {}), 0); return { started: false, problems }; }
+    }
+    r.stopRequested = false;
+    r.players.clear(); emitPlayers(id);
+    r.lag = []; r.errorTimes = []; r.tps = null; r.startupSeconds = null;
+    clearIssues(id, ['lag', 'errors', 'crash', 'oom', 'modload', 'port', 'eula']);
+    setStatus(id, 'starting');
+    r.startedAt = Date.now();
+    let java;
+    try {
+      java = unquote(server.javaPath) || (await ensureJava(server.javaVersion || server.javaMajor || 21, (m) => panelLog(id, m)));
+    } catch (e) {
+      panelLog(id, e.message, 'ERROR');
+      setStatus(id, 'offline');
+      throw e;
+    }
+    if (r.cancelStart) { panelLog(id, 'Start cancelled'); setStatus(id, 'offline'); return { started: false, cancelled: true }; }
+    const mem = Math.max(512, Number(server.memoryMb) || 4096);
+    const args = [`-Xms${Math.min(mem, 1024)}M`, `-Xmx${mem}M`, ...splitArgs(server.jvmArgs)];
+    if (server.launch?.kind === 'args' && Array.isArray(server.launch.args)) args.push(...server.launch.args);
+    else args.push('-jar', server.launch?.jar || 'server.jar');
+    args.push('nogui');
+    panelLog(id, `Starting with ${(mem / 1024).toFixed(mem % 1024 ? 1 : 0)} GB memory`);
+    let proc;
+    try {
+      proc = spawn(java, args, { cwd: server.dir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      // Synchronous failures: a .bat as java on Windows, bad characters in the path.
+      panelLog(id, `Could not start Java: ${e.message}`, 'ERROR');
+      setStatus(id, 'offline');
+      throw httpError(400, `Could not start Java: ${e.message}`);
+    }
+    r.proc = proc;
+    proc.stdin.on('error', () => {}); // EPIPE when the server exits mid-write
+    readline.createInterface({ input: proc.stdout }).on('line', (l) => handleLine(id, l));
+    readline.createInterface({ input: proc.stderr }).on('line', (l) => handleLine(id, l));
+    startStats(id, mem * 1024 * 1024);
+    proc.on('error', (e) => {
+      panelLog(id, `Could not start Java: ${e.message}`, 'ERROR');
+      // A spawn that never started emits 'error' and no 'exit'.
+      if (!proc.pid && r.proc === proc) { r.stopRequested = true; r.restartAfterStop = false; onExit(id, null, 'spawn failed'); }
+    });
+    proc.on('exit', (code, signal) => { if (r.proc === proc) onExit(id, code, signal); });
+    return { started: true };
   } catch (e) {
-    panelLog(id, e.message, 'ERROR');
-    setStatus(id, 'offline');
+    if (r.status === 'starting' && !r.proc) setStatus(id, 'offline');
     throw e;
+  } finally {
+    r.starting = false;
   }
-  const mem = Math.max(512, Number(server.memoryMb) || 4096);
-  const args = [`-Xms${Math.min(mem, 1024)}M`, `-Xmx${mem}M`, ...(server.jvmArgs ? server.jvmArgs.split(/\s+/).filter(Boolean) : [])];
-  if (server.launch?.kind === 'args') args.push(...server.launch.args);
-  else args.push('-jar', server.launch?.jar || 'server.jar');
-  args.push('nogui');
-  panelLog(id, `Starting with ${(mem / 1024).toFixed(mem % 1024 ? 1 : 0)} GB memory`);
-  const proc = spawn(java, args, { cwd: server.dir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  r.proc = proc;
-  readline.createInterface({ input: proc.stdout }).on('line', (l) => handleLine(id, l));
-  readline.createInterface({ input: proc.stderr }).on('line', (l) => handleLine(id, l));
-  startStats(id, mem * 1024 * 1024);
-  proc.on('error', (e) => { panelLog(id, `Could not start Java: ${e.message}`, 'ERROR'); });
-  proc.on('exit', (code, signal) => onExit(id, code, signal));
-  return { started: true };
 }
 
 async function onExit(id, code, signal) {
@@ -427,12 +522,13 @@ async function latestCrashReport(server, since) {
   return { rel: `crash-reports/${best.f}`, suspects, description };
 }
 
-async function stop(id) {
+async function stop(id, { keepRestart = false } = {}) {
   const r = rt(id);
-  if (!r.proc) { setStatus(id, 'offline'); return; }
+  if (!keepRestart) r.restartAfterStop = false;
+  if (!r.proc) { if (r.starting) r.cancelStart = true; else setStatus(id, 'offline'); return; }
   r.stopRequested = true;
   setStatus(id, 'stopping');
-  try { r.proc.stdin.write('stop\n'); } catch {}
+  try { if (r.proc.stdin.writable) r.proc.stdin.write('stop\n'); } catch {}
   const proc = r.proc;
   setTimeout(() => { if (r.proc === proc) { panelLog(id, 'Stop timed out. Forcing.', 'WARN'); proc.kill('SIGKILL'); } }, 90000);
 }
@@ -441,21 +537,23 @@ async function restart(id) {
   const r = rt(id);
   if (!r.proc) return start(id, { skipChecks: true });
   r.restartAfterStop = true;
-  await stop(id);
+  await stop(id, { keepRestart: true });
   return { started: true };
 }
 
 function kill(id) {
   const r = rt(id);
-  if (r.proc) { r.stopRequested = true; r.proc.kill('SIGKILL'); }
+  r.restartAfterStop = false;
+  if (r.proc) { r.stopRequested = true; r.proc.kill('SIGKILL'); } else if (r.starting) r.cancelStart = true;
 }
 
 function command(id, cmd) {
   const r = rt(id);
   if (!r.proc) throw httpError(409, 'Server is offline.');
-  cmd = String(cmd).replace(/^\//, '').replace(/[\r\n]+/g, ' ').trim();
+  cmd = String(cmd ?? '').replace(/^\//, '').replace(/[\r\n]+/g, ' ').trim();
   if (!cmd) return;
   pushLog(id, { t: Date.now(), time: new Date().toTimeString().slice(0, 8), level: 'INFO', kind: 'command', text: cmd });
+  if (!r.proc.stdin.writable) throw httpError(409, 'Server is not accepting commands.');
   r.proc.stdin.write(cmd + '\n');
 }
 
@@ -472,13 +570,14 @@ function commandAndWait(id, cmd, match, timeout = 15000) {
   });
 }
 
-const isRunning = (id) => !!rt(id).proc;
+const isRunning = (id) => !!(rt(id).proc || rt(id).starting);
 const runningIds = () => [...runtime.keys()].filter(isRunning);
 
 async function stopAll() {
   const ids = [...runtime.keys()].filter(isRunning);
   await Promise.all(ids.map((id) => new Promise((resolve) => {
     const r = rt(id);
+    if (!r.proc) { stop(id); return resolve(); }
     r.proc.once('exit', resolve);
     stop(id);
     setTimeout(resolve, 100000); // longer than stop()'s 90 s force-kill, so saves can finish
@@ -487,6 +586,6 @@ async function stopAll() {
 
 module.exports = {
   listIds, load, saveMeta, newId, summary, details, readProps, updateProperties, lanAddress,
-  start, stop, restart, kill, command, commandAndWait, isRunning, runningIds, stopAll, startChecks, nextFreePort,
+  start, stop, restart, kill, command, commandAndWait, isRunning, runningIds, stopAll, withBusy, startChecks, nextFreePort,
   addIssue, dismissIssue, clearIssues, panelLog, rt, setStatus, metaFile,
 };

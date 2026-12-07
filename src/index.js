@@ -6,11 +6,11 @@ const servers = require('./servers');
 const { runTask } = require('./events');
 const { DIRS } = require('./util');
 
-function startEngine({ port = Number(process.env.SERIN_PORT) || 0, host = '127.0.0.1' } = {}) {
+function startEngine({ port = Number(process.env.SERIN_PORT) || 0, host = '127.0.0.1', token = process.env.SERIN_TOKEN || '1' } = {}) {
   return new Promise((resolve, reject) => {
     let actualPort = port;
     const ok = new Set();
-    const server = createServer({ allowedHosts: (h) => ok.has(h) });
+    const server = createServer({ allowedHosts: (h) => ok.has(h), token });
     server.on('error', reject);
     server.listen(port, host, () => {
       actualPort = server.address().port;
@@ -19,7 +19,7 @@ function startEngine({ port = Number(process.env.SERIN_PORT) || 0, host = '127.0
       schedule.start(runTask);
   require('./trash').start();
   require('./sleep').start();
-      resolve({ port: actualPort, url: `http://127.0.0.1:${actualPort}/`, close: () => server.close(), stopAll: servers.stopAll, dataDir: DIRS.data });
+      resolve({ token, port: actualPort, url: `http://127.0.0.1:${actualPort}/`, close: () => server.close(), stopAll: servers.stopAll, dataDir: DIRS.data });
     });
   });
 }

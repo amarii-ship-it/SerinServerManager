@@ -21,7 +21,7 @@ const schedule = require('./schedule');
 const ports = require('./ports');
 const favorites = require('./favorites');
 const trash = require('./trash');
-const { installedJava } = require('./java');
+const { installedJava, normalizeMajor } = require('./java');
 
 const PUBLIC = path.join(ROOT, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.ico': 'image/x-icon' };
@@ -38,7 +38,8 @@ async function body(req) {
   let size = 0;
   for await (const c of req) { size += c.length; if (size > 20e6) throw httpError(413, 'Too large.'); chunks.push(c); }
   const text = Buffer.concat(chunks).toString('utf8');
-  return text ? JSON.parse(text) : {};
+  const out = text ? JSON.parse(text) : {};
+  return out && typeof out === 'object' ? out : {};
 }
 
 const send = (res, status, data) => {
@@ -49,7 +50,11 @@ const sendFile = async (res, file, { download, type } = {}) => {
   const st = await fsp.stat(file).catch(() => null);
   if (!st || !st.isFile()) throw httpError(404, 'Not found.');
   const headers = { 'Content-Type': type || MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store' };
-  if (download) headers['Content-Disposition'] = `attachment; filename="${path.basename(download).replace(/"/g, '')}"`;
+  if (download) {
+    const name = path.basename(download);
+    const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '');
+    headers['Content-Disposition'] = `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  }
   res.writeHead(200, headers);
   await pipeline(fs.createReadStream(file), res);
 };
@@ -68,8 +73,11 @@ const kindOk = (k) => { if (!KINDS.includes(k)) throw httpError(400, 'Unknown co
 // ---------- state ----------
 route('GET', '/api/state', async () => {
   const list = [];
-  for (const id of await servers.listIds()) list.push(await servers.summary(await servers.load(id)));
-  return { servers: list.sort((a, b) => a.name.localeCompare(b.name)), tasks: listTasks(), system: await system() };
+  for (const id of await servers.listIds()) {
+    const s = await servers.load(id).then(servers.summary).catch(() => null); // one broken folder mustn't blank the list
+    if (s) list.push(s);
+  }
+  return { servers: list.sort((a, b) => String(a.name).localeCompare(String(b.name))), tasks: listTasks(), system: await system() };
 });
 async function system() {
   return { totalMem: os.totalmem(), freeMem: os.freemem(), cpus: os.cpus().length, platform: process.platform, dataDir: DIRS.data, java: await installedJava() };
@@ -85,31 +93,44 @@ route('GET', '/api/servers/:id', ({ p }) => servers.details(p.id));
 route('PATCH', '/api/servers/:id', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
-  for (const k of ['name', 'banner', 'wakeOnJoin', 'idleStopMinutes', 'memoryMb', 'jvmArgs', 'javaPath', 'javaVersion', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
-  if ('javaVersion' in b) s.javaVersion = b.javaVersion ? Number(b.javaVersion) : null;
-  if (s.memoryMb) s.memoryMb = Math.max(512, Math.round(Number(s.memoryMb)));
+  const int = (v, lo, hi) => { const n = Math.round(Number(v)); if (!Number.isFinite(n) || n < lo || n > hi) throw httpError(400, 'Value out of range.'); return n; };
+  const str = (v, max) => { if (typeof v !== 'string') throw httpError(400, 'Expected text.'); return v.slice(0, max); };
+  if ('name' in b) { const n = str(b.name, 80).trim(); if (!n) throw httpError(400, 'Name can\'t be empty.'); s.name = n; }
+  if ('banner' in b) s.banner = str(b.banner, 30);
+  if ('wakeOnJoin' in b) s.wakeOnJoin = !!b.wakeOnJoin;
+  if ('autoRestart' in b) s.autoRestart = !!b.autoRestart;
+  if ('idleStopMinutes' in b) s.idleStopMinutes = int(b.idleStopMinutes, 0, 10080);
+  if ('memoryMb' in b) s.memoryMb = int(b.memoryMb, 512, 1024 * 1024);
+  if ('jvmArgs' in b) s.jvmArgs = str(b.jvmArgs, 2000);
+  if ('javaPath' in b) s.javaPath = str(b.javaPath, 1000).trim().replace(/^"(.*)"$/, '$1');
+  if ('javaVersion' in b) s.javaVersion = b.javaVersion ? int(b.javaVersion, 8, 99) : null;
+  if ('backupEveryHours' in b) s.backupEveryHours = int(b.backupEveryHours, 0, 168);
+  if ('backupKeep' in b) s.backupKeep = int(b.backupKeep, 1, 1000);
   await servers.saveMeta(s);
   await require('./sleep').arm(p.id).catch(() => {});
   return servers.details(p.id);
 });
 route('DELETE', '/api/servers/:id', async ({ p }) => {
-  if (servers.isRunning(p.id)) throw httpError(409, 'Stop the server first.');
+  if (listTasks().some((t) => t.status === 'running' && t.serverId === p.id)) throw httpError(409, 'Wait for this server\'s tasks to finish.');
   const s = await servers.load(p.id);
-  await fsp.rm(s.dir, { recursive: true, force: true });
+  await servers.withBusy(p.id, 'the delete', async () => {
+    await require('./sleep').release(p.id);
+    await fsp.rm(s.dir, { recursive: true, force: true });
+  });
   bus.emit('event', { type: 'servers' });
   return { ok: true };
 });
 route('POST', '/api/servers/:id/start', async ({ p, req }) => servers.start(p.id, await body(req)));
-route('POST', '/api/servers/:id/stop', async ({ p }) => { await servers.stop(p.id); return { ok: true }; });
+route('POST', '/api/servers/:id/stop', async ({ p }) => { await servers.load(p.id); await servers.stop(p.id); return { ok: true }; });
 route('POST', '/api/servers/:id/restart', ({ p }) => servers.restart(p.id));
-route('POST', '/api/servers/:id/kill', ({ p }) => { servers.kill(p.id); return { ok: true }; });
+route('POST', '/api/servers/:id/kill', async ({ p }) => { await servers.load(p.id); servers.kill(p.id); return { ok: true }; });
 route('POST', '/api/servers/:id/command', async ({ p, req }) => { servers.command(p.id, (await body(req)).command); return { ok: true }; });
 route('POST', '/api/servers/:id/backup-then-start', ({ p }) => task('Backup, then start', p.id, async (t) => {
   await backups.create(p.id, { task: t });
   t.log('Starting');
   return servers.start(p.id, { skipChecks: true });
 }));
-route('POST', '/api/servers/:id/issues/:issue/dismiss', ({ p }) => { servers.dismissIssue(p.id, p.issue); return { ok: true }; });
+route('POST', '/api/servers/:id/issues/:issue/dismiss', async ({ p }) => { await servers.load(p.id); servers.dismissIssue(p.id, p.issue); return { ok: true }; });
 
 /** One-click fixes offered by start checks and problems. */
 route('POST', '/api/servers/:id/fix', async ({ p, req }) => {
@@ -147,6 +168,7 @@ route('PUT', '/api/servers/:id/properties', async ({ p, req }) => {
   const b = await body(req);
   const clean = {};
   for (const [k, v] of Object.entries(b)) if (/^[a-z0-9.\-]+$/i.test(k)) clean[k] = String(v);
+  if ('level-name' in clean && (/[\\/]|^\.\.?$/.test(clean['level-name']) || !clean['level-name'].trim())) throw httpError(400, 'World name can\'t contain slashes.');
   await updateProperties(path.join(s.dir, 'server.properties'), clean);
   await require('./sleep').arm(p.id).catch(() => {});
   return servers.readProps(s);
@@ -159,7 +181,15 @@ route('POST', '/api/servers/:id/icon', async ({ p, req }) => {
   return { ok: true };
 });
 
+/** Explorer's "Copy as path" wraps paths in quotes. */
+const unquotePath = (p) => (typeof p === 'string' ? p.trim().replace(/^"(.*)"$/, '$1') : p);
+
 // ---------- files ----------
+/** Names Windows Explorer and Java can't handle: reserved device names, trailing dot or space. */
+function okName(n) {
+  if (!n || /[<>:"|?*\x00-\x1f]/.test(n) || /[. ]$/.test(n) || /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) throw httpError(400, `"${n}" can't be used as a name on Windows.`);
+  return n;
+}
 const HIDDEN = new Set(['.serin']);
 route('GET', '/api/servers/:id/files', async ({ p, url }) => {
   const s = await servers.load(p.id);
@@ -190,17 +220,21 @@ route('PUT', '/api/servers/:id/files/content', async ({ p, url, req }) => {
 });
 route('POST', '/api/servers/:id/files/upload', async ({ p, url, req }) => {
   const s = await servers.load(p.id);
-  const name = path.basename(url.searchParams.get('name') || 'upload');
+  const name = okName(path.basename(url.searchParams.get('name') || 'upload'));
   const f = safeJoin(s.dir, path.join(url.searchParams.get('path') || '', name));
   await fsp.mkdir(path.dirname(f), { recursive: true });
   await pipeline(req, fs.createWriteStream(f));
   return { ok: true };
 });
-route('POST', '/api/servers/:id/files/mkdir', async ({ p, req }) => { const s = await servers.load(p.id); await fsp.mkdir(safeJoin(s.dir, (await body(req)).path), { recursive: true }); return { ok: true }; });
+route('POST', '/api/servers/:id/files/mkdir', async ({ p, req }) => { const s = await servers.load(p.id); const rel = String((await body(req)).path || ''); okName(path.basename(rel)); await fsp.mkdir(safeJoin(s.dir, rel), { recursive: true }); return { ok: true }; });
 route('POST', '/api/servers/:id/files/rename', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
-  await fsp.rename(safeJoin(s.dir, b.from), safeJoin(s.dir, b.to));
+  okName(path.basename(String(b.to || '')));
+  const from = safeJoin(s.dir, b.from); const to = safeJoin(s.dir, b.to);
+  // Renaming onto an existing name would silently replace it (case-only renames are fine).
+  if (from.toLowerCase() !== to.toLowerCase() && (await exists(to))) throw httpError(409, `${path.basename(to)} already exists.`);
+  await fsp.rename(from, to);
   return { ok: true };
 });
 route('DELETE', '/api/servers/:id/files', async ({ p, url }) => {
@@ -243,7 +277,10 @@ route('POST', '/api/servers/:id/files/zip', async ({ p, req }) => {
 });
 route('POST', '/api/servers/:id/open', async ({ p, req }) => {
   const s = await servers.load(p.id);
-  openPath(safeJoin(s.dir, (await body(req)).path || ''));
+  const target = safeJoin(s.dir, (await body(req)).path || '');
+  // Folders only: opening a file would run it (.bat, .jar).
+  const st = await fsp.stat(target).catch(() => null);
+  openPath(st?.isDirectory() ? target : path.dirname(target));
   return { ok: true };
 });
 route('POST', '/api/open-data', async () => { openPath(DIRS.data); return { ok: true }; });
@@ -274,6 +311,9 @@ route('POST', '/api/servers/:id/content/:kind/install', async ({ p, req }) => {
     await fsp.mkdir(dir, { recursive: true });
     const ctx = kind === 'datapacks' ? { loaders: ['datapack'], mc: s.mc } : ctxFor(s);
     const done = await modrinth.installWithDeps({ projectId: b.projectId, versionId: b.versionId }, dir, { ...ctx, installed: items.filter((i) => i.mr).map((i) => i.mr.projectId), log: (m) => t.log(m) });
+    // Installing another version of something already there: drop the old file so both don't load.
+    const main = done.find((d) => d.projectId === b.projectId);
+    if (main) for (const it of items) if (it.mr?.projectId === b.projectId && it.file.replace(/\.disabled$/, '') !== main.filename) await fsp.rm(path.join(dir, it.file), { force: true }).catch(() => {});
     return { installed: done.map((d) => d.filename) };
   });
 });
@@ -286,6 +326,9 @@ route('POST', '/api/servers/:id/content/:kind/update', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const kind = kindOk(p.kind);
   const { items = [] } = await body(req);
+  // A running server holds its jars (locked on Windows), so the old file can't be removed and both would load.
+  if (kind !== 'datapacks' && servers.isRunning(p.id)) throw httpError(409, `Stop the server to update ${kind}.`);
+  for (const it of items) if (!it || typeof it.file !== 'string' || path.basename(it.file) !== it.file || !content.isContentFile(kind, it.file)) throw httpError(400, 'Bad file name.');
   return task(`Updating ${items.length} ${kind}`, p.id, async (t) => {
     const dir = await content.contentDir(s, kind);
     let n = 0;
@@ -293,8 +336,12 @@ route('POST', '/api/servers/:id/content/:kind/update', async ({ p, req }) => {
       const v = await modrinth.version(it.versionId);
       const f = modrinth.primaryFile(v);
       t.log(`Updating ${f.filename}`);
-      await require('./util').download(f.url, path.join(dir, f.filename), { sha1: f.hashes.sha1 });
-      if (f.filename !== it.file) await fsp.rm(path.join(dir, path.basename(it.file)), { force: true });
+      // Keep a disabled mod disabled.
+      const name = it.file.endsWith('.disabled') ? `${f.filename}.disabled` : f.filename;
+      await require('./util').download(f.url, path.join(dir, name), { sha1: f.hashes.sha1 });
+      if (name !== it.file) {
+        try { await fsp.rm(path.join(dir, it.file), { force: true }); } catch (e) { await fsp.rm(path.join(dir, name), { force: true }).catch(() => {}); throw e; }
+      }
       t.progress(++n, items.length);
     }
     return { updated: n };
@@ -405,11 +452,11 @@ route('POST', '/api/import/inspect', async ({ req }) => {
     const index = await modrinth.readMrpackIndex(uploadPath(b.uploadId));
     return { modpack: true, name: index.name, version: index.versionId, ...modrinth.packTarget(index), mods: (index.files || []).length };
   }
-  return creator.inspect({ zipPath: uploadPath(b.uploadId), folder: b.folder });
+  return creator.inspect({ zipPath: uploadPath(b.uploadId), folder: unquotePath(b.folder) });
 });
 route('POST', '/api/import', async ({ req }) => {
   const b = await body(req);
-  return task(`Importing ${b.name}`, null, (t) => creator.importServer({ ...b, zipPath: uploadPath(b.uploadId) }, t));
+  return task(`Importing ${b.name}`, null, (t) => creator.importServer({ ...b, folder: unquotePath(b.folder), zipPath: uploadPath(b.uploadId) }, t));
 });
 route('POST', '/api/modpack', async ({ req }) => {
   const b = await body(req);
@@ -443,25 +490,42 @@ route('POST', '/api/data/move', async ({ req }) => {
   if (process.env.SERIN_DATA) throw httpError(409, 'The data folder is set by SERIN_DATA.');
   for (const id of await servers.listIds()) if (servers.isRunning(id)) throw httpError(409, 'Stop every server first.');
   if (listTasks().some((t) => t.status === 'running')) throw httpError(409, 'Wait for running tasks to finish.');
+  if (bus.frozen) throw httpError(409, 'Already moving.');
   let dest = useDefault ? util.DEFAULT_DATA : path.resolve(String(target || ''));
   if (!useDefault && path.basename(dest) !== 'Serin Server Manager') dest = path.join(dest, 'Serin Server Manager');
   const src = path.resolve(DIRS.data);
   if (dest === src) throw httpError(400, 'That is already the data folder.');
-  if (dest.startsWith(src + path.sep)) throw httpError(400, 'Pick a folder outside the current data folder.');
+  const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (same(dest, src) || (process.platform === 'win32' ? dest.toLowerCase() : dest).startsWith((process.platform === 'win32' ? src.toLowerCase() : src) + path.sep)) throw httpError(400, 'Pick a folder outside the current data folder.');
   if (await exists(dest) && (await fsp.readdir(dest)).length) throw httpError(409, `${dest} isn't empty.`);
+  // Freeze: no changes, wakes or schedules while files move. Lifted only if the move fails;
+  // on success the app restarts on the new folder.
+  bus.frozen = true;
+  await require('./sleep').releaseAll();
   return task('Moving data folder', null, async (t) => {
-    await fsp.mkdir(path.dirname(dest), { recursive: true });
     try {
-      await fsp.rename(src, dest); // same drive: instant
-    } catch {
-      t.log('Copying files');
-      await fsp.cp(src, dest, { recursive: true, errorOnExist: false, force: true });
-      t.log('Removing old copy');
-      await fsp.rm(src, { recursive: true, force: true });
+      await fsp.mkdir(path.dirname(dest), { recursive: true });
+      let copied = false;
+      try {
+        await fsp.rename(src, dest); // same drive: instant
+      } catch (e) {
+        if (e.code !== 'EXDEV') throw e;
+        t.log('Copying files');
+        await fsp.cp(src, dest, { recursive: true, errorOnExist: false, force: true });
+        copied = true;
+      }
+      // Point at the new copy before touching the old one.
+      if (same(dest, path.resolve(util.DEFAULT_DATA))) await fsp.rm(util.POINTER, { force: true });
+      else await fsp.writeFile(util.POINTER, JSON.stringify({ dataDir: dest }, null, 2));
+      if (copied) {
+        t.log('Removing old copy');
+        await fsp.rm(src, { recursive: true, force: true }).catch(() => t.log('Some old files are in use; delete the old folder later.'));
+      }
+      return { dataDir: dest, restart: true };
+    } catch (e) {
+      bus.frozen = false;
+      throw e;
     }
-    if (dest === path.resolve(util.DEFAULT_DATA)) await fsp.rm(util.POINTER, { force: true });
-    else await fsp.writeFile(util.POINTER, JSON.stringify({ dataDir: dest }, null, 2));
-    return { dataDir: dest, restart: true };
   });
 });
 
@@ -482,7 +546,7 @@ route('DELETE', '/api/java/:major', async ({ p }) => {
   const major = Number(p.major);
   for (const id of await servers.listIds()) {
     const s = await servers.load(id).catch(() => null);
-    if (s && servers.isRunning(id) && (s.javaVersion || s.javaMajor) === major) throw httpError(409, `${s.name} is using Java ${major}.`);
+    if (s && !s.javaPath && servers.isRunning(id) && normalizeMajor(s.javaVersion || s.javaMajor || 21) === major) throw httpError(409, `${s.name} is using Java ${major}.`);
   }
   await fsp.rm(path.join(DIRS.runtime, `java-${major}`), { recursive: true, force: true });
   return { ok: true };
@@ -495,7 +559,8 @@ route('GET', '/api/tasks', () => listTasks());
 function handleEvents(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   res.write('retry: 2000\n\n');
-  const on = (ev) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+  // A stalled client: stop queueing events for it instead of growing memory forever.
+  const on = (ev) => { if (res.writableLength > 4 * 1024 * 1024) { res.destroy(); return; } res.write(`data: ${JSON.stringify(ev)}\n\n`); };
   bus.on('event', on);
   const ping = setInterval(() => res.write(': ping\n\n'), 20000);
   req.on('close', () => { bus.off('event', on); clearInterval(ping); });
@@ -508,7 +573,13 @@ async function serveStatic(url, res) {
   await sendFile(res, file);
 }
 
-function createServer({ allowedHosts }) {
+const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * token: required in the x-serin header on every change. The desktop app makes a random one per
+ * launch and hands it to its own window only, so other programs on the PC can't drive the engine.
+ */
+function createServer({ allowedHosts, token = '1' }) {
   return http.createServer(async (req, res) => {
     try {
       const host = (req.headers.host || '').toLowerCase();
@@ -517,12 +588,15 @@ function createServer({ allowedHosts }) {
       if (url.pathname === '/api/events') return handleEvents(req, res);
       if (!url.pathname.startsWith('/api/')) return await serveStatic(url, res);
       // Every change must carry our header: blocks other websites from driving the engine.
-      if (req.method !== 'GET' && req.headers['x-serin'] !== '1') { res.writeHead(403); return res.end('Forbidden'); }
+      if (req.method !== 'GET' && req.headers['x-serin'] !== token) { res.writeHead(403); return res.end('Forbidden'); }
+      if (req.method !== 'GET' && bus.frozen) throw httpError(409, 'Moving the data folder. Serin restarts when it\'s done.');
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = r.re.exec(url.pathname);
         if (!m) continue;
         const p = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+        // Ids become folder names; anything else (../, %2F) must not reach a path.
+        if ('id' in p && !ID_RE.test(p.id)) throw httpError(404, 'No such server.');
         const out = await r.handler({ req, res, url, p });
         if (!res.headersSent) send(res, 200, out);
         return;
@@ -530,6 +604,10 @@ function createServer({ allowedHosts }) {
       throw httpError(404, 'Not found.');
     } catch (e) {
       if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) { e.status = 409; e.message = 'That file is in use. Stop the server first.'; }
+      else if (e.code === 'ENOENT') { e.status = 404; e.message = 'Not found.'; }
+      else if (['EISDIR', 'ENOTDIR'].includes(e.code)) { e.status = 400; e.message = 'That is a folder, not a file.'; }
+      else if (e instanceof URIError || e instanceof SyntaxError) { e.status = 400; e.message = 'Bad request.'; }
+      else if (e.code === 'ENOSPC') { e.status = 507; e.message = 'The disk is full.'; }
       if (!e.status || e.status >= 500) console.error(req.method, req.url, e);
       if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'Something went wrong.' });
       else res.end();

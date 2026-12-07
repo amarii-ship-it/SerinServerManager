@@ -12,7 +12,10 @@ async function contentDir(server, kind) {
   if (kind === 'datapacks') {
     let level = 'world';
     try { level = parseProperties(await fsp.readFile(path.join(server.dir, 'server.properties'), 'utf8'))['level-name'] || 'world'; } catch {}
-    return path.join(server.dir, level, 'datapacks');
+    // level-name is user-editable; keep it inside the server folder.
+    const world = path.resolve(server.dir, level);
+    if (world !== path.resolve(server.dir) && world.startsWith(path.resolve(server.dir) + path.sep)) return path.join(world, 'datapacks');
+    return path.join(server.dir, 'world', 'datapacks');
   }
   return path.join(server.dir, kind);
 }
@@ -170,6 +173,8 @@ async function listInner(server, kind, { online = true } = {}) {
 }
 
 async function setEnabled(server, kind, file, enabled) {
+  file = String(file || '');
+  if (!file || path.basename(file) !== file || file.includes('\\') || file === '..' || !isContentFile(kind, file)) throw Object.assign(new Error('Bad file name.'), { status: 400 });
   const dir = await contentDir(server, kind);
   const base = file.replace(/\.disabled$/, '');
   const from = path.join(dir, file);
