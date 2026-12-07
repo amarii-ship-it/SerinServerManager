@@ -478,7 +478,7 @@ export async function mount(ctx) {
       else if (ev.type === 'stats') { d.samples.push(ev.sample); if (d.samples.length > 200) d.samples.shift(); if (!perfQueued) { perfQueued = true; requestAnimationFrame(() => { perfQueued = false; renderPerf(); }); } }
       else if (ev.type === 'players') { d.players = ev.players; renderPlayers(); renderMotdPreview(); get(`/api/servers/${id}/players`).then((l) => { lists = l; renderPlayers(); }).catch(() => {}); }
       else if (ev.type === 'issues') { d.issues = ev.issues; renderIssues(); }
-      else if (ev.type === 'servers') { get(`/api/servers/${id}`).then((x) => { const keep = d.logs; d = { ...x, logs: keep }; renderHeader(); renderTiles(); }).catch(() => {}); }
+      else if (ev.type === 'servers') { get(`/api/servers/${id}`).then((x) => { const keep = d.logs; d = { ...x, logs: keep }; renderHeader(); renderTiles(); renderIssues(); }).catch(() => {}); }
     },
     destroy() { timers.forEach(clearInterval); },
   };

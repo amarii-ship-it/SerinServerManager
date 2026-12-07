@@ -129,7 +129,9 @@ async function wanted(id) {
   const s = await servers.load(id).catch(() => null);
   if (!s || !s.wakeOnJoin || servers.isRunning(id)) return null;
   const props = await servers.readProps(s).catch(() => ({}));
-  return { port: Number(props['server-port'] || 25565), host: props['server-ip'] || '0.0.0.0' };
+  // No server-ip: listen on '::', which takes IPv4 and IPv6 like the real server does.
+  // "localhost" often resolves to ::1 on Windows, and a 0.0.0.0 listener refuses it.
+  return { port: Number(props['server-port'] || 25565), host: props['server-ip'] || '::' };
 }
 
 /** Free the port before the real server starts. */
@@ -145,16 +147,24 @@ function release(id) {
 async function arm(id) {
   const want = await wanted(id);
   const have = listeners.get(id);
-  if (have && (!want || have.port !== want.port || have.host !== want.host)) await release(id);
+  if (have && (!want || have.port !== want.port || have.asked !== want.host)) await release(id);
   if (!want || listeners.get(id)) return;
   const srv = net.createServer((sock) => handle(id, sock));
-  const entry = { srv, ...want };
+  const entry = { srv, ...want, asked: want.host };
   listeners.set(id, entry);
+  let triedV4 = false;
   srv.on('error', (e) => {
+    // Machines without IPv6 can't bind '::'; fall back to IPv4 only.
+    if (want.host === '::' && !triedV4 && ['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EINVAL'].includes(e.code)) { triedV4 = true; entry.host = '0.0.0.0'; srv.listen(want.port, '0.0.0.0'); return; }
     if (listeners.get(id) === entry) listeners.delete(id);
     servers.panelLog(id, `Wake on join can't use port ${want.port}: ${e.code || e.message}`, 'WARN');
+    bus.emit('event', { type: 'servers' });
   });
-  srv.listen(want.port, want.host, () => bus.emit('event', { type: 'servers' }));
+  srv.on('listening', () => {
+    servers.panelLog(id, `Asleep. Waiting for a join on port ${want.port}.`);
+    bus.emit('event', { type: 'servers' });
+  });
+  srv.listen(want.port, want.host);
 }
 const asleep = (id) => listeners.has(id);
 
