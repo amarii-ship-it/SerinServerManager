@@ -85,10 +85,11 @@ route('GET', '/api/servers/:id', ({ p }) => servers.details(p.id));
 route('PATCH', '/api/servers/:id', async ({ p, req }) => {
   const s = await servers.load(p.id);
   const b = await body(req);
-  for (const k of ['name', 'banner', 'memoryMb', 'jvmArgs', 'javaPath', 'javaVersion', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
+  for (const k of ['name', 'banner', 'wakeOnJoin', 'idleStopMinutes', 'memoryMb', 'jvmArgs', 'javaPath', 'javaVersion', 'autoRestart', 'backupEveryHours', 'backupKeep']) if (k in b) s[k] = b[k];
   if ('javaVersion' in b) s.javaVersion = b.javaVersion ? Number(b.javaVersion) : null;
   if (s.memoryMb) s.memoryMb = Math.max(512, Math.round(Number(s.memoryMb)));
   await servers.saveMeta(s);
+  await require('./sleep').arm(p.id).catch(() => {});
   return servers.details(p.id);
 });
 route('DELETE', '/api/servers/:id', async ({ p }) => {
@@ -147,6 +148,7 @@ route('PUT', '/api/servers/:id/properties', async ({ p, req }) => {
   const clean = {};
   for (const [k, v] of Object.entries(b)) if (/^[a-z0-9.\-]+$/i.test(k)) clean[k] = String(v);
   await updateProperties(path.join(s.dir, 'server.properties'), clean);
+  await require('./sleep').arm(p.id).catch(() => {});
   return servers.readProps(s);
 });
 route('GET', '/api/servers/:id/icon', async ({ p, res }) => { const s = await servers.load(p.id); await sendFile(res, path.join(s.dir, 'server-icon.png')); });

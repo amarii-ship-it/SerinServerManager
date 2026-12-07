@@ -180,7 +180,7 @@ export async function mount(ctx) {
     const good = h('section', { class: 'good-block', role: 'status', html: `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">${raw.okDot}</svg>server is good lalala` });
     if (!real.length) {
       const upd = list.find((i) => i.local);
-      const idle = d.status === 'online' ? good : h('section', { class: 'idle-block', role: 'status' }, h('i'), { starting: 'server is starting', stopping: 'server is stopping' }[d.status] || 'server is stopped');
+      const idle = d.status === 'online' ? good : h('section', { class: 'idle-block', role: 'status' }, h('i'), { starting: 'server is starting', stopping: 'server is stopping' }[d.status] || (d.asleep ? 'server is asleep' : 'server is stopped'));
       statusBox.replaceChildren(h('div', { class: 'col', style: { gap: '12px' } }, idle, upd ? h('button', { type: 'button', class: 'tile row', style: { gap: '10px', textAlign: 'left', color: 'var(--text)', font: '700 14px var(--ui)' }, onclick: () => go(`#/s/${id}/mods/updates`), html: `<svg width="18" height="18" viewBox="0 0 24 24" style="fill:var(--accent)">${raw.download}</svg><span class="grow">${upd.title}</span><span class="tag update">Review</span>` }) : null));
       return;
     }
@@ -216,6 +216,15 @@ export async function mount(ctx) {
 
   // ---------- tiles + players ----------
   const tiles = h('div', { class: 'tiles' });
+  // Keep PC awake: an app setting, shown here so it's easy to find. Desktop app only.
+  const awakeRow = h('div', { class: 'tile row between hidden', style: { padding: '10px 14px' } });
+  if (window.serin?.keepAwake) {
+    window.serin.keepAwake().then((on) => {
+      awakeRow.replaceChildren(h('span', { class: 'txt', style: { fontWeight: 600 }, 'data-tip': 'Stops Windows from sleeping while Serin is open' }, 'Keep PC awake'),
+        switchEl(on, (v) => window.serin.keepAwake(v), 'Keep PC awake'));
+      awakeRow.classList.remove('hidden');
+    });
+  }
   function renderTiles() {
     tiles.replaceChildren(
       h('div', { class: 'tile' }, h('div', { class: 'k' }, 'Uptime'), h('div', { class: 'v' }, d.status === 'online' && d.startedAt ? duration(Date.now() - d.startedAt) : '—')),
@@ -400,6 +409,16 @@ export async function mount(ctx) {
       h('div', { class: 'col', style: { gap: '14px' } },
         h('div', { class: 'field' }, h('div', { class: 'row between' }, h('label', {}, 'Memory'), memLabel), slider, h('div', { class: 'hint' }, `Recommended: ${rec}. Restart to apply.`)),
         h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 } }, 'Restart after a crash'), switchEl(pendingMeta.autoRestart ?? d.autoRestart, (on) => { if (on === d.autoRestart) delete pendingMeta.autoRestart; else pendingMeta.autoRestart = on; dirty(); })),
+        h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 }, 'data-tip': 'Starts when someone tries to join' }, 'Wake on join'), switchEl(pendingMeta.wakeOnJoin ?? d.wakeOnJoin, (on) => {
+          if (on === d.wakeOnJoin) delete pendingMeta.wakeOnJoin; else pendingMeta.wakeOnJoin = on;
+          if (on && !(pendingMeta.idleStopMinutes ?? d.idleStopMinutes)) { pendingMeta.idleStopMinutes = 60; renderConfig(); }
+          dirty();
+        })),
+        h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 } }, 'Stop when empty'), (() => {
+          const s = h('select', { class: 'in', 'aria-label': 'Stop when empty' }, [[0, 'Off'], [15, 'After 15 min'], [30, 'After 30 min'], [60, 'After 1 hour'], [120, 'After 2 hours']].map(([v, l]) => h('option', { value: v, selected: Number(pendingMeta.idleStopMinutes ?? d.idleStopMinutes) === v }, l)));
+          s.addEventListener('change', () => { const v = Number(s.value); if (v === d.idleStopMinutes) delete pendingMeta.idleStopMinutes; else pendingMeta.idleStopMinutes = v; dirty(); });
+          return s;
+        })()),
         h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 } }, 'Port'), num('server-port', 25565, 1024, 65535))));
 
     const motdCard = h('section', { class: 'card motd' }, h('h3', { class: 'card-title', style: { marginBottom: 0 } }, 'Server list'), motdPreview,
@@ -434,7 +453,7 @@ export async function mount(ctx) {
 
   // ---------- assemble ----------
   const el = h('div', { class: 'page' },
-    h('div', { class: 'screen' }, hero, h('div', { class: 'cols' }, consoleBox, h('aside', { class: 'side-col' }, statusBox, tiles, playersCard)), perf),
+    h('div', { class: 'screen' }, hero, h('div', { class: 'cols' }, consoleBox, h('aside', { class: 'side-col' }, statusBox, tiles, awakeRow, playersCard)), perf),
     configHead, cfgEl, notice.el);
   renderHeader(); renderIssues(); renderTiles(); renderPlayers(); renderPerf(); renderConfig();
 

@@ -112,6 +112,13 @@ export async function mount() {
         cfg.custom && !cfg.envLocked ? h('button', { type: 'button', class: 'btn small ghost', style: { alignSelf: 'flex-start' }, onclick: () => move(null, true) }, 'Move back to default') : null),
       h('section', { class: 'card col', style: { gap: '6px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Java'), javaBox),
       modrinthCard(),
+      window.serin?.appSettings ? (() => {
+        const card = h('section', { class: 'card col', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Startup'));
+        window.serin.appSettings().then((st) => card.append(
+          h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 } }, 'Open when Windows starts'), switchEl(st.openAtLogin, (on) => window.serin.appSettings({ openAtLogin: on }), 'Open when Windows starts')),
+          h('div', { class: 'row between' }, h('span', { class: 'txt', style: { fontWeight: 600 } }, 'Keep PC awake'), switchEl(st.keepAwake, (on) => window.serin.appSettings({ keepAwake: on }), 'Keep PC awake'))));
+        return card;
+      })() : null,
       updatesCard(),
       h('section', { class: 'card col', style: { gap: '6px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'About'),
         h('span', { class: 'txt' }, 'Serin Server Manager'),

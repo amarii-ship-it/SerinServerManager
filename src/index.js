@@ -18,6 +18,7 @@ function startEngine({ port = Number(process.env.SERIN_PORT) || 0, host = '127.0
       ok.add(`localhost:${actualPort}`);
       schedule.start(runTask);
   require('./trash').start();
+  require('./sleep').start();
       resolve({ port: actualPort, url: `http://127.0.0.1:${actualPort}/`, close: () => server.close(), stopAll: servers.stopAll, dataDir: DIRS.data });
     });
   });
