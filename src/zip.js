@@ -154,4 +154,24 @@ async function createZip(srcDir, destFile, { exclude, files, extra = [], onProgr
   return { count: list.length - skipped.length, skipped };
 }
 
-module.exports = { walkZip, listZip, readEntries, readEntry, extractZip, createZip, walkDir, safeTarget, streamToBuffer };
+/**
+ * Read every entry of a zip and check its CRC32, and that each level.dat (gzip) unpacks.
+ * yauzl doesn't check CRCs itself. Returns { entries, bytes } or throws with the bad entry's name.
+ */
+async function verifyZip(src, { onProgress } = {}) {
+  const zlib = require('zlib');
+  let entries = 0; let bytes = 0;
+  await walkZip(src, async (e, open) => {
+    if (e.fileName.endsWith('/')) return;
+    const stream = await open();
+    let crc = 0; const keep = /(^|\/)level\.dat$/.test(e.fileName) ? [] : null;
+    for await (const chunk of stream) { crc = zlib.crc32(chunk, crc); bytes += chunk.length; if (keep) keep.push(chunk); }
+    if ((crc >>> 0) !== (e.crc32 >>> 0)) throw new Error(`${e.fileName} is damaged in the backup.`);
+    if (keep) { try { zlib.gunzipSync(Buffer.concat(keep)); } catch { throw new Error(`${e.fileName} in the backup isn't readable.`); } }
+    entries++;
+    if (onProgress && entries % 200 === 0) onProgress(entries);
+  });
+  return { entries, bytes };
+}
+
+module.exports = { verifyZip, walkZip, listZip, readEntries, readEntry, extractZip, createZip, walkDir, safeTarget, streamToBuffer };

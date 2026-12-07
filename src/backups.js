@@ -4,7 +4,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const { DIRS, httpError, renameRetry } = require('./util');
-const { createZip, extractZip } = require('./zip');
+const { createZip, extractZip, verifyZip, walkDir } = require('./zip');
 const servers = require('./servers');
 
 const dirFor = (id) => path.join(DIRS.backups, id);
@@ -28,27 +28,56 @@ async function create(id, opts = {}) {
   backingUp.add(id);
   try { return await createNow(id, opts); } finally { backingUp.delete(id); }
 }
-async function createNow(id, { auto = false, task } = {}) {
+async function createNow(id, { auto = false, task, label = '' } = {}) {
   const server = await servers.load(id);
   const running = servers.isRunning(id) && servers.rt(id).status === 'online';
+  let saved = true;
+  await checkSpace(server, id);
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-  let file = `${stamp}${auto ? '-auto' : ''}.zip`;
-  for (let i = 2; fs.existsSync(path.join(dirFor(id), file)); i++) file = `${stamp}-${i}${auto ? '-auto' : ''}.zip`;
+  const tag = `${label ? `-${label}` : ''}${auto ? '-auto' : ''}`;
+  let file = `${stamp}${tag}.zip`;
+  for (let i = 2; fs.existsSync(path.join(dirFor(id), file)); i++) file = `${stamp}-${i}${tag}.zip`;
   if (running) {
     task?.log('Saving the world');
     servers.command(id, 'save-off');
-    await servers.commandAndWait(id, 'save-all flush', /Saved the game|Saved the world/i, 30000);
+    // Modded worlds can take a while to flush; wait up to 2 minutes for Minecraft to confirm.
+    saved = await servers.commandAndWait(id, 'save-all flush', /Saved the game|Saved the world|All dimensions are saved/i, 120000);
+    if (!saved) task?.log('Minecraft did not confirm the save. Backing up anyway; check this backup before relying on it.');
   }
   try {
     task?.log('Zipping files');
-    const res = await createZip(server.dir, path.join(dirFor(id), file), { exclude: SKIP, onProgress: (d, t) => task?.progress(d, t) });
+    const dest = path.join(dirFor(id), file);
+    const res = await createZip(server.dir, dest, { exclude: SKIP, onProgress: (d, t) => task?.progress(d, t) });
+    // Re-read the whole zip and check every file before calling it a backup.
+    task?.log('Checking the backup');
+    try { await verifyZip(dest); } catch (e) {
+      await fsp.rm(dest, { force: true }).catch(() => {});
+      throw httpError(500, `Backup failed its check and was deleted: ${e.message}`);
+    }
+    // World files that couldn't be read (locked) make the backup incomplete: say so.
+    const missing = res.skipped.filter((r) => !/(^|\/)(logs|crash-reports)\//.test(r));
     server.lastBackup = Date.now();
     await servers.saveMeta(server);
     await prune(id, server.backupKeep || 10);
-    return { file, skipped: res.skipped };
+    const warning = missing.length ? `Backup is missing ${missing.length} file${missing.length === 1 ? '' : 's'} that were in use: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}` : (running && !saved ? 'Minecraft did not confirm the save before this backup.' : null);
+    return { file, skipped: res.skipped, warning };
   } finally {
     if (running && servers.isRunning(id)) servers.command(id, 'save-on');
   }
+}
+
+/** Refuse to start a backup that can't fit, instead of leaving half a zip on a full disk. */
+async function checkSpace(server, id) {
+  if (typeof fsp.statfs !== 'function') return;
+  await fsp.mkdir(dirFor(id), { recursive: true });
+  let need = 0;
+  for (const rel of await walkDir(server.dir, { exclude: SKIP })) { const st = await fsp.stat(path.join(server.dir, rel)).catch(() => null); if (st) need += st.size; }
+  const fsInfo = await fsp.statfs(dirFor(id)).catch(() => null);
+  if (!fsInfo) return;
+  const free = fsInfo.bavail * fsInfo.bsize;
+  const gb = (n) => `${(n / 1024 ** 3).toFixed(1)} GB`;
+  // Zips of worlds shrink a little; leave headroom anyway.
+  if (free < need * 1.05 + 256 * 1024 ** 2) throw httpError(507, `Not enough disk space for a backup: needs about ${gb(need)}, ${gb(free)} free.`);
 }
 
 async function prune(id, keep) {
@@ -63,6 +92,12 @@ async function restore(id, file, opts = {}) {
 async function restoreNow(id, file, { task } = {}) {
   const server = await servers.load(id);
   const src = path.join(dirFor(id), file);
+  // Never replace a world with a damaged backup.
+  task?.log('Checking the backup');
+  await verifyZip(src).catch((e) => { throw httpError(409, `This backup is damaged, so nothing was changed: ${e.message}`); });
+  // Back up the current state first, so the restore itself can be undone.
+  task?.log('Backing up the current world first');
+  const safety = await createNow(id, { auto: true, task, label: 'before-restore' });
   const staging = server.dir + '.restoring';
   const old = server.dir + '.before-restore';
   await fsp.rm(staging, { recursive: true, force: true });
@@ -81,7 +116,7 @@ async function restoreNow(id, file, { task } = {}) {
   }
   // The restore is done; a leftover old copy (Windows file lock) is only wasted space.
   await fsp.rm(old, { recursive: true, force: true }).catch(() => {});
-  return { restored: file };
+  return { restored: file, safety: safety.file };
 }
 
 async function remove(id, file) {

@@ -308,7 +308,9 @@ export function onTaskEvent(t) {
   if (t.progress != null) { e.bar.classList.remove('indet'); e.bar.firstChild.style.width = `${Math.round(t.progress * 100)}%`; }
   if (t.status === 'done') {
     e.tt.close(); taskToasts.delete(t.id);
-    if (e.doneText !== false) toast(e.doneText || `${t.label}: done`, { kind: 'ok' });
+    // A task can finish with a caveat (a backup missing locked files): show it, and keep it up.
+    if (t.result?.warning) toast(t.result.warning, { kind: 'err', timeout: 0 });
+    else if (e.doneText !== false) toast(e.doneText || `${t.label}: done`, { kind: 'ok' });
     e.onDone?.(t.result);
   } else if (t.status === 'failed') {
     e.tt.close(); taskToasts.delete(t.id);
