@@ -453,6 +453,28 @@ route('GET', '/api/modrinth/search', async ({ url }) => {
 route('GET', '/api/modrinth/tags', () => modrinth.tags());
 route('GET', '/api/modrinth/project/:pid', ({ p }) => modrinth.project(p.pid));
 route('GET', '/api/modrinth/version/:vid', ({ p }) => modrinth.version(p.vid));
+// The mods inside a modpack version: read its .mrpack index and look up the Modrinth projects.
+const packModsCache = new Map();
+route('GET', '/api/modrinth/version/:vid/mods', async ({ p }) => {
+  if (packModsCache.has(p.vid)) return packModsCache.get(p.vid);
+  const v = await modrinth.version(p.vid);
+  const f = v.files.find((x) => x.filename.endsWith('.mrpack')) || modrinth.primaryFile(v);
+  const file = path.join(DIRS.tmp, `peek-${crypto.randomUUID()}.mrpack`);
+  try {
+    await require('./util').download(f.url, file, { sha1: f.hashes.sha1 });
+    const idx = await modrinth.readMrpackIndex(file);
+    const files = (idx.files || []).filter((x) => /^mods\//.test(x.path || ''));
+    const ids = [...new Set(files.map((x) => /\/data\/([A-Za-z0-9]+)\/versions\//.exec((x.downloads || [])[0] || '')?.[1]).filter(Boolean))];
+    const projects = Object.fromEntries((await modrinth.projects(ids)).map((pr) => [pr.id, pr]));
+    const out = files.map((x) => {
+      const pid = /\/data\/([A-Za-z0-9]+)\/versions\//.exec((x.downloads || [])[0] || '')?.[1];
+      const pr = projects[pid];
+      return { file: x.path.slice(5), title: pr?.title || x.path.slice(5), slug: pr?.slug || null, icon: pr?.icon_url || null, type: pr?.project_type || 'mod', server: x.env?.server !== 'unsupported' };
+    }).sort((a, b) => a.title.localeCompare(b.title));
+    packModsCache.set(p.vid, out);
+    return out;
+  } finally { await fsp.rm(file, { force: true }).catch(() => {}); }
+});
 route('GET', '/api/modrinth/project/:pid/versions', ({ p, url }) => modrinth.versions(p.pid, { loaders: (url.searchParams.get('loaders') || '').split(',').filter(Boolean), mc: url.searchParams.get('mc') || undefined }));
 
 // ---------- modpack ----------

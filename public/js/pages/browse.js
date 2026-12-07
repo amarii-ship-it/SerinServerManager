@@ -370,14 +370,42 @@ export async function mount(ctx) {
     }));
   }
 
+  // A modpack version's mod list, each linking to its Modrinth page.
+  async function packMods(target, v) {
+    target.replaceChildren(h('div', { class: 'empty' }, 'Loading…'));
+    try {
+      const mods = await get(`/api/modrinth/version/${v.id}/mods`);
+      const find = h('input', { type: 'text', 'aria-label': 'Find a mod' });
+      const box = h('div', { class: 'search', style: { height: '36px', flex: '1 1 240px' }, html: ic('search') }, find);
+      const list = h('div', { class: 'col', style: { gap: '2px' } });
+      const draw = () => { const q = find.value.toLowerCase(); list.replaceChildren(...mods.filter((x) => !q || x.title.toLowerCase().includes(q)).map((x) => h('a', { class: 'row modrow', href: x.slug ? `https://modrinth.com/${x.type}/${x.slug}` : undefined, target: '_blank', rel: 'noopener', style: { gap: '10px', padding: '6px 8px', borderRadius: '8px', color: 'var(--text)' } },
+        x.icon ? h('img', { src: x.icon, alt: '', loading: 'lazy', style: { width: '28px', height: '28px', borderRadius: '6px' } }) : h('span', { style: { width: '28px' } }),
+        h('b', { class: 'grow' }, x.title), x.server ? null : h('span', { class: 'tag' }, 'Client only')))); };
+      find.addEventListener('input', draw); draw();
+      target.replaceChildren(h('div', { class: 'row', style: { gap: '12px', marginBottom: '8px' } }, box, h('span', { class: 'muted' }, `${v.version_number} · ${mods.length} mods`)), list);
+    } catch (e) { target.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+  }
+
   // ---------- project details ----------
   async function details(hit) {
     const m = modal({ title: hit.title, wide: true, body: h('div', { class: 'empty' }, 'Loading…') });
     try {
       const [p, versions] = await Promise.all([get(`/api/modrinth/project/${hit.id}`), get(`/api/modrinth/project/${hit.id}/versions?${new URLSearchParams({ loaders: (hit.tab === 'datapacks' ? [] : server && (st.lockLoader || st.tab === 'favorites') ? LOADERS[server.type] : effLoaders(hit.tab)).join(','), mc: server && (st.lockVersion || st.tab === 'favorites') ? server.mc : '' })}`)]);
       const links = [['Modrinth', `https://modrinth.com/${p.project_type}/${p.slug}`], ['Source', p.source_url], ['Issues', p.issues_url], ['Wiki', p.wiki_url], ['Discord', p.discord_url]].filter(([, u]) => u);
+      // Modpacks: Mods (newest version first; any version via View mods) and Versions tabs.
+      const panel = h('div');
+      const tabMods = h('button', { type: 'button', role: 'tab' }, 'Mods');
+      const tabVers = h('button', { type: 'button', role: 'tab' }, 'Versions');
+      function showTab(which, v) {
+        tabMods.classList.toggle('on', which === 'mods'); tabVers.classList.toggle('on', which === 'versions');
+        if (which === 'mods') { if (v) packMods(panel, v); else panel.replaceChildren(h('div', { class: 'muted' }, 'No versions.')); }
+        else panel.replaceChildren(vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.'));
+      }
+      tabMods.addEventListener('click', () => showTab('mods', versions[0]));
+      tabVers.addEventListener('click', () => showTab('versions'));
       const vrows = versions.slice(0, 30).map((v) => {
         let act;
+        const modsBtn = hit.tab === 'modpacks' ? h('button', { type: 'button', class: 'btn small quiet', onclick: () => showTab('mods', v) }, 'View mods') : null;
         if (hit.tab === 'shaders' || (hit.tab === 'resourcepacks' && !server)) act = h('button', { type: 'button', class: 'btn small', onclick: () => download(hit, v.id) }, 'Download');
         else if (hit.tab === 'resourcepacks') act = h('button', { type: 'button', class: 'btn small' + (v.game_versions.includes(server.mc) ? ' primary' : ''), disabled: !v.game_versions.includes(server.mc), onclick: () => { m.close(); usePack(hit, v.id); } }, v.game_versions.includes(server.mc) ? 'Use' : 'Incompatible');
         else if (hit.tab === 'modpacks' && server) act = h('button', { type: 'button', class: 'btn small primary', onclick: () => { m.close(); switchPack(hit, v.id); } }, 'Switch');
@@ -386,7 +414,7 @@ export async function mount(ctx) {
           const ok = v.game_versions.includes(server.mc) && (hit.tab === 'datapacks' || v.loaders.some((l) => LOADERS[server.type].includes(l)));
           act = h('button', { type: 'button', class: 'btn small' + (ok ? ' primary' : ''), disabled: !ok, onclick: (e) => { m.close(); install(hit, server, null, v.id); } }, ok ? 'Install' : 'Incompatible');
         } else act = null;
-        return h('div', { class: 'vrow' }, h('b', { class: 'txt' }, v.version_number), h('span', { class: 'muted', style: { fontSize: '12px' } }, `${v.loaders.map(NICE).join(', ')} · ${v.game_versions.slice(-3).join(', ')}${v.game_versions.length > 3 ? '…' : ''}`), h('span', { class: 'muted', style: { fontSize: '12px' } }, new Date(v.date_published).toLocaleDateString()), act);
+        return h('div', { class: 'vrow' }, h('b', { class: 'txt' }, v.version_number), h('span', { class: 'muted', style: { fontSize: '12px' } }, `${v.loaders.map(NICE).join(', ')} · ${v.game_versions.slice(-3).join(', ')}${v.game_versions.length > 3 ? '…' : ''}`), h('span', { class: 'muted', style: { fontSize: '12px' } }, new Date(v.date_published).toLocaleDateString()), h('div', { class: 'row', style: { gap: '6px', justifyContent: 'flex-end' } }, modsBtn, act));
       });
       m.set(hit.title, h('div', { class: 'col', style: { gap: '14px' } },
         h('div', { class: 'row', style: { gap: '16px', alignItems: 'flex-start' } }, hit.icon ? h('img', { class: 'ico', src: hit.icon, alt: '', style: { width: '96px', height: '96px', borderRadius: '18px' } }) : null,
@@ -394,8 +422,9 @@ export async function mount(ctx) {
             h('div', { class: 'row wrap', style: { gap: '12px', fontWeight: 600 } }, links.map(([l, u]) => h('a', { href: u, target: '_blank', rel: 'noopener' }, l)))),
           h('div', { class: 'col', style: { alignItems: 'flex-end', gap: '8px' } }, h('div', { class: 'row', style: { gap: '8px' } }, favButton(hit), installButton(hit)), h('span', { class: 'muted' }, `${num(p.downloads)} downloads`))),
         p.gallery?.length ? h('div', { class: 'gallery' }, p.gallery.slice(0, 6).map((g) => h('img', { src: g.url, alt: g.title || '', loading: 'lazy' }))) : null,
-        h('h3', { class: 'card-title', style: { margin: '6px 0 0' } }, server && st.lockVersion ? `Versions for ${server.mc}` : 'Versions'),
-        vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.')));
+        hit.tab === 'modpacks' ? h('div', { class: 'pills', role: 'tablist', style: { marginTop: '6px' } }, tabMods, tabVers) : h('h3', { class: 'card-title', style: { margin: '6px 0 0' } }, server && st.lockVersion ? `Versions for ${server.mc}` : 'Versions'),
+        hit.tab === 'modpacks' ? panel : (vrows.length ? h('div', {}, vrows) : h('div', { class: 'muted' }, 'No versions match.'))));
+      if (hit.tab === 'modpacks') showTab('mods', versions[0]);
     } catch (e) { m.set(hit.title, h('div', { class: 'empty' }, e.message)); }
   }
 

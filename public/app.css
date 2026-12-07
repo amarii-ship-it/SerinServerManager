@@ -462,3 +462,4 @@ body:has(#app.blurred) #powerbar{filter:blur(14px);pointer-events:none}
 @media (max-height:760px){.screen,body.electron .screen{height:auto}.screen .console{height:460px}.screen .side-col{overflow:visible}}
 .pills{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
 .pills button{white-space:nowrap;flex:none}
+.modrow:hover{background:rgba(255,255,255,.04)}
