@@ -19,7 +19,8 @@ function startEngine({ port = Number(process.env.SERIN_PORT) || 0, host = '127.0
       schedule.start(runTask);
   require('./trash').start();
   require('./sleep').start();
-      resolve({ token, port: actualPort, url: `http://127.0.0.1:${actualPort}/`, close: () => server.close(), stopAll: servers.stopAll, dataDir: DIRS.data });
+  require('./playit').start();
+      resolve({ token, port: actualPort, url: `http://127.0.0.1:${actualPort}/`, close: () => server.close(), stopAll: async () => { await servers.stopAll(); require('./playit').stopAgent(); }, dataDir: DIRS.data });
     });
   });
 }

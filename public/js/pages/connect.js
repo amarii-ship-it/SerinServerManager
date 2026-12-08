@@ -4,6 +4,52 @@ import { ic } from '../icons.js';
 
 export const key = 'connect';
 
+// Share with friends anywhere: playit.gg, built in. Link once, then one click per server.
+function shareCard(id) {
+  if (!/win/i.test(navigator.platform)) return null;
+  const card = h('section', { class: 'card col', style: { gap: '10px', borderColor: 'var(--accent)' } });
+  let timer = null;
+  const draw = async () => {
+    clearTimeout(timer);
+    if (!card.isConnected && card.dataset.drawn) return;
+    card.dataset.drawn = '1';
+    let st;
+    try { st = await get(`/api/playit?server=${encodeURIComponent(id)}`); } catch (e) { return card.replaceChildren(h('span', { class: 'muted' }, e.message)); }
+    if (!st.supported) return card.remove();
+    const title = h('div', { class: 'row between wrap', style: { gap: '10px' } }, h('h3', { class: 'card-title', style: { margin: 0 } }, 'Share with friends'), h('span', { class: 'muted' }, 'via playit.gg'));
+    const act = (label, fn, cls = 'btn primary') => { const b = h('button', { type: 'button', class: cls }, label); b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (e) { fail(e); } draw(); }); return b; };
+    if (!st.linked) {
+      if (st.linking) {
+        card.replaceChildren(title, h('span', { class: 'txt' }, 'Approve Serin on the playit.gg page that opened.'),
+          h('div', { class: 'row', style: { gap: '8px' } }, h('a', { class: 'btn', href: st.linking.url, target: '_blank', rel: 'noopener' }, 'Open the page again'), act('Cancel', () => api('DELETE', '/api/playit/link'), 'btn ghost')));
+        timer = setTimeout(draw, 3000);
+      } else {
+        card.replaceChildren(title, h('span', { class: 'txt' }, 'Lets friends join from anywhere. Free, no router setup, hides your home IP.'),
+          st.error ? h('span', { style: { color: 'var(--err)' } }, st.error) : null,
+          act('Link playit.gg', async () => { const r = await post('/api/playit/link'); window.open(r.url, '_blank'); }));
+      }
+      return;
+    }
+    if (!st.tunnel) {
+      card.replaceChildren(title, act('Share this server', () => post(`/api/servers/${id}/share`)));
+      return;
+    }
+    if (st.tunnel.pending || !st.tunnel.address) {
+      card.replaceChildren(title, h('span', { class: 'txt' }, 'Getting an address from playit.gg…'));
+      timer = setTimeout(draw, 3000);
+      return;
+    }
+    card.replaceChildren(title,
+      h('div', { class: 'row wrap', style: { gap: '10px' } }, h('span', { class: 'big mono', style: { font: '700 22px var(--mono)', color: 'var(--text)' } }, st.tunnel.address),
+        h('button', { type: 'button', class: 'btn', html: ic('copy') + 'Copy', onclick: () => { copy(st.tunnel.address); toast('Copied', { kind: 'ok', timeout: 1500 }); } })),
+      h('span', { class: 'muted' }, st.agentRunning ? 'Friends join with this address. Keep Serin open.' : 'Starting the playit connection…'),
+      h('div', { class: 'row', style: { gap: '8px' } }, act('Stop sharing', () => api('DELETE', `/api/servers/${id}/share`), 'btn ghost')));
+    if (!st.agentRunning) timer = setTimeout(draw, 4000);
+  };
+  draw();
+  return card;
+}
+
 // Windows Firewall: one button that lets friends reach Serin's Java (and wake on join).
 function firewallCard() {
   if (!/win/i.test(navigator.platform)) return null;
@@ -46,6 +92,7 @@ export async function mount(ctx) {
     h('div', {}, prow('Whitelist', 'white-list', 'false'), prow('Online mode', 'online-mode', 'true')));
   const el = h('div', { class: 'page' },
     h('div', { class: 'sec-title' }, h('h2', {}, 'Connect')),
+    shareCard(ctx.id),
     firewallCard(),
     h('div', { class: 'cols' },
       addr('This PC', `localhost${port}`, 'Only you', 'monitor'),

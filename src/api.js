@@ -661,6 +661,13 @@ route('PATCH', '/api/modrinth/account', async ({ req }) => favorites.setOptions(
 route('DELETE', '/api/modrinth/account', () => favorites.disconnect());
 route('POST', '/api/modrinth/account/import', () => favorites.importRemote());
 
+// ---------- playit.gg sharing ----------
+route('GET', '/api/playit', ({ url }) => require('./playit').status(url.searchParams.get('server') || null));
+route('POST', '/api/playit/link', () => require('./playit').startLink());
+route('DELETE', '/api/playit/link', () => require('./playit').unlink());
+route('POST', '/api/servers/:id/share', async ({ p }) => { await servers.load(p.id); return require('./playit').share(p.id); });
+route('DELETE', '/api/servers/:id/share', async ({ p }) => { await servers.load(p.id); return require('./playit').unshare(p.id); });
+
 route('GET', '/api/firewall', () => require('./firewall').status());
 route('POST', '/api/firewall/allow', () => require('./firewall').allow());
 
